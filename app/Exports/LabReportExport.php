@@ -57,7 +57,7 @@ class LabReportExport implements FromCollection, WithHeadings, WithMapping, Shou
         $rate = $lab->soil_samples_count > 0
             ? round(($lab->reported_count / $lab->soil_samples_count) * 100, 1)
             : 0;
-        return [
+        return array_map('sanitize_csv_cell', [
             $lab->name,
             $lab->code,
             $lab->soil_samples_count,
@@ -70,7 +70,7 @@ class LabReportExport implements FromCollection, WithHeadings, WithMapping, Shou
             $lab->farmers_count,
             $lab->users_count,
             $rate,
-        ];
+        ]);
     }
 
     public function registerEvents(): array

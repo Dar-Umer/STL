@@ -50,7 +50,7 @@
             {{-- Actions Toolbar --}}
             <div class="flex flex-wrap items-center gap-2">
                 @php $prefix = auth()->user()->hasRole('Farmer') ? 'farmer' : 'field'; @endphp
-                <a href="{{ route("$prefix.samples.acknowledgement", $sample->id) }}" target="_blank"
+                <a href="{{ route("$prefix.samples.acknowledgement", $sample->id) }}" target="_blank" rel="noopener noreferrer"
                    class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-gray-700 bg-white border border-gray-200 hover:bg-gray-50 rounded-xl shadow-xs transition active:scale-[0.98]">
                     <i class="fas fa-receipt text-emerald-600 text-xs"></i>
                     <span>Acknowledgement</span>
@@ -62,7 +62,7 @@
                     <span>PDF</span>
                 </a>
                 @if($sample->status->value === 'reported')
-                    <a href="{{ route("$prefix.samples.report", $sample->id) }}" target="_blank"
+                    <a href="{{ route("$prefix.samples.report", $sample->id) }}" target="_blank" rel="noopener noreferrer"
                        class="inline-flex items-center gap-2 px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs shadow-emerald-600/20 transition active:scale-[0.98]">
                         <i class="fas fa-file-pdf text-xs"></i>
                         <span>Download Certified Soil Health Card</span>
@@ -158,7 +158,7 @@
                     @if($sample->farmer?->aadhar_no)
                         <div>
                             <dt class="text-gray-400 font-medium">Aadhaar Card No</dt>
-                            <dd class="text-gray-800 mt-0.5 font-mono">{{ $sample->farmer->aadhar_no }}</dd>
+                            <dd class="text-gray-800 mt-0.5 font-mono">XXXX-XXXX-{{ substr($sample->farmer->aadhar_no, -4) }}</dd>
                         </div>
                     @endif
                     <div class="sm:col-span-2">

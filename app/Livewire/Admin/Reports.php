@@ -13,6 +13,7 @@ use App\Exports\TechnicianReportExport;
 use App\Exports\SelfSampleReportExport;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Maatwebsite\Excel\Facades\Excel;
 
@@ -24,7 +25,9 @@ class Reports extends Component
     public string $dateFrom = '';
     public string $dateTo = '';
     public string $labFilter = '';
+    #[Locked]
     public bool $isAdmin = true;
+    #[Locked]
     public ?int $userLabId = null;
     protected array $labs = [];
     protected array $summaryData = [];
@@ -51,6 +54,7 @@ class Reports extends Component
     public function mount()
     {
         $user = auth()->user();
+        abort_unless($user && $user->hasRole(['Admin', 'Lab Manager']), 403);
         $this->isAdmin = $user->hasRole('Admin');
         if (!$this->isAdmin) {
             $this->userLabId = $user->lab_id;
@@ -80,9 +84,16 @@ class Reports extends Component
 
     protected function baseQuery()
     {
+        $user = auth()->user();
+        abort_unless($user && $user->hasRole(['Admin', 'Lab Manager']), 403);
+
         $q = SoilSample::query();
-        if ($this->userLabId) {
-            $q->where('lab_id', $this->userLabId);
+        if (!$user->hasRole('Admin')) {
+            if (!$user->lab_id) {
+                $q->whereRaw('1 = 0');
+            } else {
+                $q->where('lab_id', $user->lab_id);
+            }
         } elseif ($this->labFilter) {
             $q->where('lab_id', $this->labFilter);
         }

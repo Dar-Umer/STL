@@ -14,6 +14,12 @@ class SampleRequest extends Model
         'submitter_ip', 'submitter_ua',
     ];
 
+    protected $hidden = [
+        'aadhar_no',
+        'submitter_ip',
+        'submitter_ua',
+    ];
+
     public function zone()
     {
         return $this->belongsTo(Location::class, 'zone_id');

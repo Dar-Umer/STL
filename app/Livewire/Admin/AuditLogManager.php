@@ -59,12 +59,14 @@ class AuditLogManager extends Component
 
     public function clearLogs(): void
     {
+        abort_unless(auth()->user()?->hasRole('Admin'), 403);
         AuditLog::query()->delete();
         session()->flash('success', 'All audit logs have been cleared.');
     }
 
     public function exportCsv(): \Symfony\Component\HttpFoundation\StreamedResponse
     {
+        abort_unless(auth()->user()?->hasRole('Admin'), 403);
         $logs = $this->buildQuery()->orderBy('created_at', 'desc')->limit(10000)->get();
 
         $headers = [
@@ -77,7 +79,7 @@ class AuditLogManager extends Component
             fputcsv($handle, ['Time', 'User', 'Event', 'Entity', 'Old Values', 'New Values', 'IP Address', 'URL']);
 
             foreach ($logs as $log) {
-                fputcsv($handle, [
+                fputcsv($handle, array_map('sanitize_csv_cell', [
                     $log->created_at?->format('Y-m-d H:i:s'),
                     $log->user?->name ?? 'System',
                     $log->event,
@@ -86,7 +88,7 @@ class AuditLogManager extends Component
                     $log->new_values ? json_encode($log->new_values) : '',
                     $log->ip_address,
                     $log->url,
-                ]);
+                ]));
             }
 
             fclose($handle);

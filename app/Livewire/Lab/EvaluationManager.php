@@ -32,12 +32,28 @@ class EvaluationManager extends Component
 
     // Quick Result Entry Modal
     public bool $showQuickEntryModal = false;
+    #[\Livewire\Attributes\Locked]
     public ?int $editingSampleId = null;
+    #[\Livewire\Attributes\Locked]
     public ?SoilSample $editingSample = null;
     public array $quickValues = [];
     public array $quickRatings = [];
     public string $quickRemarks = '';
     public bool $autoGenerateRecommendations = true;
+
+    private function scopedSampleQuery()
+    {
+        $user = auth()->user();
+        $q = SoilSample::query();
+        if (!$user || !$user->hasRole('Admin')) {
+            if (!$user?->lab_id) {
+                $q->whereRaw('1 = 0');
+            } else {
+                $q->where('lab_id', $user->lab_id);
+            }
+        }
+        return $q;
+    }
 
     protected $queryString = [
         'activeTab' => ['except' => 'samples'],
@@ -152,8 +168,9 @@ class EvaluationManager extends Component
     // Quick Result Entry
     public function openQuickEntry(int $sampleId)
     {
-        $this->editingSampleId = $sampleId;
-        $this->editingSample = SoilSample::with(['farmer', 'plot', 'results.parameter'])->findOrFail($sampleId);
+        $sample = $this->scopedSampleQuery()->with(['farmer', 'plot', 'results.parameter'])->findOrFail($sampleId);
+        $this->editingSampleId = $sample->id;
+        $this->editingSample = $sample;
 
         $params = SoilTestParameter::where('is_active', true)->orderBy('order_column')->get();
         $existing = $this->editingSample->results->keyBy('parameter_id');
@@ -193,16 +210,26 @@ class EvaluationManager extends Component
     {
         if (!$this->editingSample) return;
 
+        $sample = $this->scopedSampleQuery()->findOrFail($this->editingSample->id);
+        $this->validate([
+            'quickRemarks' => 'nullable|string|max:5000',
+        ]);
+
+        $activeParams = SoilTestParameter::where('is_active', true)->get()->keyBy('id');
+
         foreach ($this->quickValues as $paramId => $val) {
-            if ($val !== null && $val !== '') {
+            if ($val !== null && $val !== '' && is_numeric($val) && $activeParams->has((int) $paramId)) {
+                $param = $activeParams->get((int) $paramId);
+                $numVal = (float) $val;
+                $serverRating = $param->calculateRating($numVal);
                 SoilSampleResult::updateOrCreate(
-                    ['soil_sample_id' => $this->editingSample->id, 'parameter_id' => $paramId],
-                    ['value' => (float)$val, 'rating' => $this->quickRatings[$paramId] ?? null]
+                    ['soil_sample_id' => $sample->id, 'parameter_id' => $param->id],
+                    ['value' => $numVal, 'rating' => $serverRating]
                 );
             }
         }
 
-        $sample = $this->editingSample->fresh(['results']);
+        $sample = $sample->fresh(['results']);
 
         $recommendations = $sample->recommendations;
         if ($this->autoGenerateRecommendations) {
@@ -212,7 +239,9 @@ class EvaluationManager extends Component
                 if ($gen) {
                     $recommendations = $gen;
                 }
-            } catch (\Exception $e) {}
+            } catch (\Exception $e) {
+                report($e);
+            }
         }
 
         $sample->update([
@@ -225,7 +254,9 @@ class EvaluationManager extends Component
 
         try {
             $sample->consumeChemicals();
-        } catch (\Exception $e) {}
+        } catch (\Exception $e) {
+            report($e);
+        }
 
         session()->flash('success', "Test results saved successfully for Lab Code {$sample->lab_number} ({$sample->sample_code}).");
         $this->closeQuickEntry();
@@ -268,7 +299,7 @@ class EvaluationManager extends Component
 
     public function assignLabCode(int $sampleId)
     {
-        $sample = SoilSample::findOrFail($sampleId);
+        $sample = $this->scopedSampleQuery()->findOrFail($sampleId);
         if ($sample->lab_number) {
             session()->flash('warning', "Sample {$sample->sample_code} already has Lab Code: {$sample->lab_number}");
             return;
@@ -286,7 +317,7 @@ class EvaluationManager extends Component
             return;
         }
 
-        $unassigned = SoilSample::whereIn('id', $this->selected)->whereNull('lab_number')->orderBy('id', 'asc')->get();
+        $unassigned = $this->scopedSampleQuery()->whereIn('id', $this->selected)->whereNull('lab_number')->orderBy('id', 'asc')->get();
         if ($unassigned->isEmpty()) {
             session()->flash('warning', 'All selected samples already have Lab Codes assigned.');
             return;
@@ -303,24 +334,30 @@ class EvaluationManager extends Component
 
     public function backfillMissingCodes()
     {
-        $count = LabEvaluationService::backfillMissingLabNumbers();
+        $user = auth()->user();
+        $labId = $user && $user->hasRole('Admin') ? null : $user?->lab_id;
+        $count = LabEvaluationService::backfillMissingLabNumbers($labId);
         session()->flash('success', "Assigned sequential Lab Codes to {$count} sample(s).");
     }
 
     public function render()
     {
+        $user = auth()->user();
+        $isAdmin = $user && $user->hasRole('Admin');
         $parameters = SoilTestParameter::where('is_active', true)->orderBy('order_column')->get();
-        $batches = EvaluationBatch::orderBy('id', 'desc')->get();
+        $batches = EvaluationBatch::when(!$isAdmin, fn($q) => $q->where('lab_id', $user?->lab_id ?? 0))
+            ->orderBy('id', 'desc')
+            ->get();
 
         $samples = $this->activeTab === 'samples' ? $this->getSamplesQuery()->paginate(15) : null;
         $batchesList = $this->activeTab === 'batches' ? $this->getBatchesQuery()->paginate(15) : null;
 
         $stats = [
-            'totalEvaluated' => SoilSample::whereNotNull('lab_number')->count(),
-            'pendingTesting' => SoilSample::whereNotNull('lab_number')->where('status', 'received')->count(),
-            'reported' => SoilSample::whereNotNull('lab_number')->where('status', 'reported')->count(),
-            'totalBatches' => EvaluationBatch::count(),
-            'unassignedCount' => SoilSample::whereNull('lab_number')->whereIn('status', ['received', 'testing', 'reported'])->count(),
+            'totalEvaluated' => $this->scopedSampleQuery()->whereNotNull('lab_number')->count(),
+            'pendingTesting' => $this->scopedSampleQuery()->whereNotNull('lab_number')->where('status', 'received')->count(),
+            'reported' => $this->scopedSampleQuery()->whereNotNull('lab_number')->where('status', 'reported')->count(),
+            'totalBatches' => EvaluationBatch::when(!$isAdmin, fn($q) => $q->where('lab_id', $user?->lab_id ?? 0))->count(),
+            'unassignedCount' => $this->scopedSampleQuery()->whereNull('lab_number')->whereIn('status', ['received', 'testing', 'reported'])->count(),
             'nextLabNumber' => LabEvaluationService::peekNextLabNumber(),
         ];
 

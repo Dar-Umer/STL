@@ -18,6 +18,7 @@ class SelfSampleCollection extends Component
     public $showForm = true;
 
     public $phone = '';
+    #[\Livewire\Attributes\Locked]
     public $foundFarmer = null;
     public $name = '';
     public $parentage = '';
@@ -74,7 +75,13 @@ class SelfSampleCollection extends Component
 
         if (!trim($this->phone)) return;
 
-        $farmer = Farmer::where('phone', $this->phone)->first();
+        $user = auth()->user();
+        $farmerQuery = Farmer::where('phone', $this->phone);
+        if (!$user->hasRole('Admin')) {
+            if (!$user->lab_id) return;
+            $farmerQuery->where('lab_id', $user->lab_id);
+        }
+        $farmer = $farmerQuery->first();
         if ($farmer) {
             $this->foundFarmer = $farmer;
             $this->name = $farmer->name;

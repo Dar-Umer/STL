@@ -25,11 +25,15 @@ class LocationController extends Controller
     {
         $location = Location::findOrFail($id);
         $ids = [$location->id];
+        $visited = [$location->id => true];
         $parentId = $location->parent_id;
-        while ($parentId) {
+        $depth = 0;
+        while ($parentId && $depth < 10 && !isset($visited[$parentId])) {
+            $visited[$parentId] = true;
             $ids[] = $parentId;
             $parent = Location::find($parentId);
             $parentId = $parent?->parent_id;
+            $depth++;
         }
         $all = Location::whereIn('id', $ids)->get()->keyBy('id');
         $chain = [];

@@ -83,7 +83,7 @@
                     @if($foundFarmer)
                         <div class="mt-2.5 inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200">
                             <i class="fas fa-check-circle text-emerald-600"></i>
-                            <span>Existing Beneficiary Found: <strong>{{ $foundFarmer->name }}</strong> (Aadhaar: {{ $foundFarmer->aadhar_no ?? 'N/A' }})</span>
+                            <span>Existing Beneficiary Found: <strong>{{ $foundFarmer->name }}</strong> (Aadhaar: {{ $foundFarmer->aadhar_no ? 'XXXX-XXXX-' . substr($foundFarmer->aadhar_no, -4) : 'N/A' }})</span>
                         </div>
                     @endif
                 </div>

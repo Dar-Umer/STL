@@ -33,8 +33,14 @@ class AuthController extends Controller
 
     protected function throttleKey(Request $request): string
     {
-        $login = Str::lower($request->input('login', $request->input('email', '')));
-        return $login . '|' . $request->ip();
+        $login = trim((string) $request->input('login', $request->input('email', '')));
+        if (!str_contains($login, '@')) {
+            $digits = preg_replace('/[^0-9]/', '', $login);
+            if (strlen($digits) >= 10) {
+                $login = substr($digits, -10);
+            }
+        }
+        return Str::lower($login) . '|' . $request->ip();
     }
 
     protected function remainingAttempts(Request $request): int
@@ -81,7 +87,7 @@ class AuthController extends Controller
         $user = null;
 
         if (str_contains($loginInput, '@')) {
-            if (Auth::attempt(['email' => $loginInput, 'password' => $password], $remember)) {
+            if (Auth::attempt(['email' => $loginInput, 'password' => $password, 'is_active' => true], $remember)) {
                 $user = Auth::user();
             }
         } else {
@@ -98,12 +104,18 @@ class AuthController extends Controller
                 '0' . $last10,
             ]));
 
-            $candidateUsers = \App\Models\User::where(function ($q) use ($candidates, $last10) {
-                $q->whereIn('phone', $candidates);
-                if (strlen($last10) === 10) {
-                    $q->orWhere('phone', 'LIKE', '%' . $last10);
-                }
-            })->get();
+            $candidateUsers = \App\Models\User::where('is_active', true)
+                ->where(function ($q) use ($candidates, $last10) {
+                    $q->whereIn('phone', $candidates);
+                    if (strlen($last10) === 10) {
+                        $q->orWhere('phone', 'LIKE', '%' . $last10);
+                    }
+                })->get();
+
+            if ($candidateUsers->isEmpty()) {
+                // Constant-time mitigation against timing-based user enumeration
+                \Illuminate\Support\Facades\Hash::check($password, '$2y$12$000000000000000000000u0000000000000000000000000000000');
+            }
 
             foreach ($candidateUsers as $u) {
                 if (\Illuminate\Support\Facades\Hash::check($password, $u->password)) {
@@ -136,11 +148,7 @@ class AuthController extends Controller
         }
 
         $limiter->hit($key, 60);
-        $remaining = $this->remainingAttempts($request);
         $msg = 'The provided credentials do not match our records.';
-        if ($remaining > 0) {
-            $msg .= ' <strong>' . $remaining . ' attempt(s) remaining.</strong>';
-        }
 
         return back()->withErrors([
             'login' => $msg,

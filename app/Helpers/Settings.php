@@ -38,11 +38,11 @@ if (!function_exists('set_setting')) {
         try {
             if (\Illuminate\Support\Facades\Schema::hasTable('settings')) {
                 Setting::updateOrCreate(['key' => $key], ['value' => is_bool($value) ? ($value ? '1' : '0') : $value]);
+                Cache::forever("settings.{$key}", is_bool($value) ? $value : (string) $value);
             }
         } catch (\Throwable $e) {
             // Silently fallback if table is not migrated yet
         }
-        Cache::forever("settings.{$key}", is_bool($value) ? $value : (string) $value);
     }
 }
 
@@ -50,6 +50,19 @@ if (!function_exists('forget_setting')) {
     function forget_setting(string $key): void
     {
         Cache::forget("settings.{$key}");
+    }
+}
+
+if (!function_exists('sanitize_csv_cell')) {
+    function sanitize_csv_cell(mixed $value): mixed
+    {
+        if (!is_string($value) || $value === '') {
+            return $value;
+        }
+        if (preg_match('/^[\s]*[=+\-@\t\r]/', $value)) {
+            return "'" . $value;
+        }
+        return $value;
     }
 }
 
@@ -65,6 +78,14 @@ if (!function_exists('configure_dynamic_smtp')) {
             }
 
             $mailer = setting('mail_mailer', 'smtp');
+            $mailPassword = setting('mail_password');
+            if (is_string($mailPassword) && str_starts_with($mailPassword, 'encrypted:')) {
+                try {
+                    $mailPassword = \Illuminate\Support\Facades\Crypt::decryptString(substr($mailPassword, 10));
+                } catch (\Throwable $e) {
+                    $mailPassword = '';
+                }
+            }
 
             config([
                 'mail.default' => $mailer ?: 'smtp',
@@ -73,7 +94,7 @@ if (!function_exists('configure_dynamic_smtp')) {
                 'mail.mailers.smtp.port' => (int) setting('mail_port', 587),
                 'mail.mailers.smtp.encryption' => $encryption,
                 'mail.mailers.smtp.username' => setting('mail_username'),
-                'mail.mailers.smtp.password' => setting('mail_password'),
+                'mail.mailers.smtp.password' => $mailPassword,
                 'mail.from.address' => setting('mail_from_address', config('mail.from.address') ?: 'noreply@soillab.gov.in'),
                 'mail.from.name' => setting('mail_from_name', setting('app_name', config('app.name')) ?: 'Soil Testing Laboratory'),
             ]);

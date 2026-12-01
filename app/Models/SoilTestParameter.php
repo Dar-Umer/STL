@@ -34,7 +34,7 @@ class SoilTestParameter extends Model
     {
         $defaults = ['low' => '#ffc107', 'medium' => '#17a2b8', 'high' => '#28a745'];
         $colors = $this->rating_colors ?? [];
-        return $colors[$tier] ?? $defaults[$tier];
+        return $colors[$tier] ?? $defaults[$tier] ?? '#6c757d';
     }
 
     public function getRatingBadgeStyle(string $tier): string

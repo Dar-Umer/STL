@@ -60,7 +60,7 @@ class TechnicianReportExport implements FromCollection, WithHeadings, WithMappin
 
     public function map($user): array
     {
-        return [
+        return array_map('sanitize_csv_cell', [
             $user->name,
             $user->email,
             $user->phone ?? '',
@@ -70,7 +70,7 @@ class TechnicianReportExport implements FromCollection, WithHeadings, WithMappin
             $user->testing_count,
             $user->reported_count,
             $user->last_analysis ? \Carbon\Carbon::parse($user->last_analysis)->format('d/m/Y') : '',
-        ];
+        ]);
     }
 
     public function registerEvents(): array

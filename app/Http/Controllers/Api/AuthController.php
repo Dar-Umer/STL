@@ -29,7 +29,14 @@ class AuthController extends Controller
             'password' => 'required',
         ]);
 
-        $key = 'api-login|' . $request->ip();
+        $normalizedLogin = strtolower(trim((string) $loginInput));
+        if (!filter_var($loginInput, FILTER_VALIDATE_EMAIL)) {
+            $d = preg_replace('/[^0-9]/', '', (string) $loginInput);
+            if (strlen($d) >= 10) {
+                $normalizedLogin = substr($d, -10);
+            }
+        }
+        $key = 'api-login|' . $normalizedLogin . '|' . $request->ip();
 
         if (RateLimiter::tooManyAttempts($key, 5)) {
             $seconds = RateLimiter::availableIn($key);
@@ -46,24 +53,18 @@ class AuthController extends Controller
             $digits = preg_replace('/[^0-9]/', '', $rawPhone);
             $last10 = strlen($digits) >= 10 ? substr($digits, -10) : $digits;
 
-            $user = \App\Models\User::where('phone', $rawPhone)
-                ->orWhere('phone', $digits)
-                ->orWhere('phone', '+91' . $last10)
-                ->orWhere('phone', '+91 ' . $last10)
-                ->orWhere('phone', '91' . $last10)
-                ->orWhere('phone', '0' . $last10)
-                ->orWhere('phone', $last10)
-                ->orWhere('phone', 'like', "%{$last10}")
-                ->first();
-
-            if (!$user && strlen($last10) === 10) {
-                $user = \App\Models\User::whereNotNull('phone')
-                    ->get()
-                    ->first(function ($u) use ($last10) {
-                        $dbDigits = preg_replace('/[^0-9]/', '', (string)$u->phone);
-                        return substr($dbDigits, -10) === $last10;
-                    });
-            }
+            $user = \App\Models\User::where(function ($q) use ($rawPhone, $digits, $last10) {
+                $q->where('phone', $rawPhone)
+                    ->orWhere('phone', $digits);
+                if (strlen($last10) === 10) {
+                    $q->orWhere('phone', '+91' . $last10)
+                        ->orWhere('phone', '+91 ' . $last10)
+                        ->orWhere('phone', '91' . $last10)
+                        ->orWhere('phone', '0' . $last10)
+                        ->orWhere('phone', $last10)
+                        ->orWhere('phone', 'like', "%{$last10}");
+                }
+            })->first();
 
             if (!$user || !Hash::check($request->password, $user->password)) {
                 RateLimiter::hit($key, 60);
@@ -179,7 +180,7 @@ class AuthController extends Controller
     {
         $request->validate([
             'current_password' => 'required',
-            'password' => 'required|string|min:6|confirmed',
+            'password' => 'required|string|min:8|confirmed',
         ]);
 
         $user = $request->user();
@@ -191,6 +192,10 @@ class AuthController extends Controller
         }
 
         $user->update(['password' => $request->password]);
+        $currentTokenId = $user->currentAccessToken()?->id;
+        if ($currentTokenId) {
+            $user->tokens()->where('id', '!=', $currentTokenId)->delete();
+        }
 
         return response()->json(['message' => 'Password updated.']);
     }
@@ -252,45 +257,32 @@ class AuthController extends Controller
             $digits = preg_replace('/[^0-9]/', '', $rawPhone);
             $last10 = strlen($digits) >= 10 ? substr($digits, -10) : $digits;
 
-            $user = \App\Models\User::where('phone', $rawPhone)
-                ->orWhere('phone', $digits)
-                ->orWhere('phone', '+91' . $last10)
-                ->orWhere('phone', '91' . $last10)
-                ->orWhere('phone', '0' . $last10)
-                ->orWhere('phone', $last10)
-                ->orWhere('phone', 'like', "%{$last10}")
-                ->first();
-
-            if (!$user && strlen($last10) === 10) {
-                $user = \App\Models\User::whereNotNull('phone')
-                    ->get()
-                    ->first(function ($u) use ($last10) {
-                        $p = preg_replace('/[^0-9]/', '', (string)$u->phone);
-                        return strlen($p) >= 10 && substr($p, -10) === $last10;
-                    });
-            }
+            $user = \App\Models\User::where(function ($q) use ($rawPhone, $digits, $last10) {
+                $q->where('phone', $rawPhone)
+                    ->orWhere('phone', $digits);
+                if (strlen($last10) === 10) {
+                    $q->orWhere('phone', '+91' . $last10)
+                        ->orWhere('phone', '91' . $last10)
+                        ->orWhere('phone', '0' . $last10)
+                        ->orWhere('phone', $last10)
+                        ->orWhere('phone', 'like', "%{$last10}");
+                }
+            })->first();
         } else {
             $user = \App\Models\User::where('email', strtolower(trim($loginInput)))->first();
         }
 
-        if (!$user) {
+        if (!$user || empty($user->email)) {
             return response()->json([
-                'status' => false,
-                'message' => 'No registered account found with that mobile number or email address.',
-            ], 404);
-        }
-
-        if (empty($user->email)) {
-            return response()->json([
-                'status' => false,
-                'message' => 'Your account does not have a registered email address. Please contact your lab administrator to update your email.',
-            ], 422);
+                'status' => true,
+                'message' => 'If an account with a registered email matches your details, a 6-digit verification code (OTP) has been sent.',
+            ]);
         }
 
         // Generate a 6-digit cryptographic OTP
         $otp = sprintf('%06d', random_int(100000, 999999));
 
-        // Store OTP in Cache for 15 minutes
+        // Store OTP in Cache for 15 minutes and reset attempt counter
         $cacheKey = "password_otp:{$user->id}";
         \Illuminate\Support\Facades\Cache::put($cacheKey, [
             'otp' => $otp,
@@ -298,6 +290,7 @@ class AuthController extends Controller
             'email' => $user->email,
             'created_at' => now()->timestamp,
         ], now()->addMinutes(15));
+        \Illuminate\Support\Facades\Cache::forget("password_otp_attempts:{$user->id}");
 
         // Mask the email address: e.g. f***d@soillab.com
         $parts = explode('@', $user->email);
@@ -318,16 +311,13 @@ class AuthController extends Controller
                 new \App\Mail\PasswordResetOtpMail($user->name, $otp)
             );
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning("Failed to dispatch OTP via SMTP: {$e->getMessage()}. Logging fallback.");
-            \Illuminate\Support\Facades\Log::info("PASSWORD RESET OTP for User #{$user->id} ({$user->email}): {$otp}");
+            \Illuminate\Support\Facades\Log::warning("Failed to dispatch OTP via SMTP for User #{$user->id}: {$e->getMessage()}");
         }
 
         return response()->json([
             'status' => true,
             'message' => "A 6-digit verification code (OTP) has been sent to {$maskedEmail}.",
             'email_masked' => $maskedEmail,
-            'email' => $user->email,
-            'user_id' => $user->id,
             'debug_otp' => app()->environment('local', 'testing') ? $otp : null,
         ]);
     }
@@ -338,36 +328,61 @@ class AuthController extends Controller
             'otp' => 'required|string|size:6',
         ]);
 
-        $loginInput = $request->input('login') 
-            ?? $request->input('email') 
-            ?? $request->input('phone');
+        $loginInput = trim((string) ($request->input('login')
+            ?? $request->input('email')
+            ?? $request->input('phone')
+            ?? ''));
+
+        if ($loginInput === '') {
+            return response()->json([
+                'status' => false,
+                'message' => 'Login identifier (email or phone) is required.',
+            ], 422);
+        }
 
         $otpInput = trim($request->input('otp'));
 
         $user = null;
         if (filter_var($loginInput, FILTER_VALIDATE_EMAIL)) {
-            $user = \App\Models\User::where('email', strtolower(trim($loginInput)))->first();
+            $user = \App\Models\User::where('email', strtolower($loginInput))->first();
         } else {
-            $digits = preg_replace('/[^0-9]/', '', (string)$loginInput);
-            $last10 = strlen($digits) >= 10 ? substr($digits, -10) : $digits;
-            $user = \App\Models\User::where('phone', 'like', "%{$last10}")->first();
+            $digits = preg_replace('/[^0-9]/', '', $loginInput);
+            if (strlen($digits) >= 10) {
+                $last10 = substr($digits, -10);
+                $user = \App\Models\User::where('phone', 'like', "%{$last10}")->first();
+            }
         }
 
         if (!$user) {
             return response()->json([
                 'status' => false,
-                'message' => 'Account not found.',
-            ], 404);
+                'message' => 'Invalid or expired OTP.',
+            ], 422);
+        }
+
+        $attemptsKey = "password_otp_attempts:{$user->id}";
+        $attempts = (int) \Illuminate\Support\Facades\Cache::get($attemptsKey, 0);
+        if ($attempts >= 5) {
+            \Illuminate\Support\Facades\Cache::forget("password_otp:{$user->id}");
+            return response()->json([
+                'status' => false,
+                'message' => 'Too many invalid OTP attempts. Please request a new OTP.',
+            ], 429);
         }
 
         $cached = \Illuminate\Support\Facades\Cache::get("password_otp:{$user->id}");
 
-        if (!$cached || !isset($cached['otp']) || (string)$cached['otp'] !== $otpInput) {
+        if (!$cached || !isset($cached['otp']) || !hash_equals((string) $cached['otp'], $otpInput)) {
+            \Illuminate\Support\Facades\Cache::put($attemptsKey, $attempts + 1, now()->addMinutes(15));
             return response()->json([
                 'status' => false,
                 'message' => 'Invalid or expired OTP. Please check the code or request a new one.',
             ], 422);
         }
+
+        // One-time use: invalidate OTP immediately upon successful verification
+        \Illuminate\Support\Facades\Cache::forget("password_otp:{$user->id}");
+        \Illuminate\Support\Facades\Cache::forget($attemptsKey);
 
         // Generate temporary reset token valid for 15 minutes
         $resetToken = \Illuminate\Support\Str::random(40);
@@ -383,13 +398,13 @@ class AuthController extends Controller
     public function resetPassword(Request $request)
     {
         $request->validate([
-            'password' => 'required|string|min:6|confirmed',
+            'password' => 'required|string|min:8|confirmed',
         ]);
 
         $user = null;
         $resetToken = $request->input('reset_token');
         $otp = $request->input('otp');
-        $loginInput = $request->input('login') ?? $request->input('email') ?? $request->input('phone');
+        $loginInput = trim((string) ($request->input('login') ?? $request->input('email') ?? $request->input('phone') ?? ''));
 
         if ($resetToken) {
             $userId = \Illuminate\Support\Facades\Cache::get("password_reset_token:{$resetToken}");
@@ -398,18 +413,23 @@ class AuthController extends Controller
             }
         }
 
-        if (!$user && $otp && $loginInput) {
+        if (!$user && $otp && $loginInput !== '') {
             if (filter_var($loginInput, FILTER_VALIDATE_EMAIL)) {
-                $user = \App\Models\User::where('email', strtolower(trim($loginInput)))->first();
+                $user = \App\Models\User::where('email', strtolower($loginInput))->first();
             } else {
-                $digits = preg_replace('/[^0-9]/', '', (string)$loginInput);
-                $last10 = strlen($digits) >= 10 ? substr($digits, -10) : $digits;
-                $user = \App\Models\User::where('phone', 'like', "%{$last10}")->first();
+                $digits = preg_replace('/[^0-9]/', '', $loginInput);
+                if (strlen($digits) >= 10) {
+                    $last10 = substr($digits, -10);
+                    $user = \App\Models\User::where('phone', 'like', "%{$last10}")->first();
+                }
             }
 
             if ($user) {
+                $attemptsKey = "password_otp_attempts:{$user->id}";
+                $attempts = (int) \Illuminate\Support\Facades\Cache::get($attemptsKey, 0);
                 $cached = \Illuminate\Support\Facades\Cache::get("password_otp:{$user->id}");
-                if (!$cached || (string)($cached['otp'] ?? '') !== trim($otp)) {
+                if ($attempts >= 5 || !$cached || !isset($cached['otp']) || !hash_equals((string) $cached['otp'], trim((string) $otp))) {
+                    \Illuminate\Support\Facades\Cache::put($attemptsKey, $attempts + 1, now()->addMinutes(15));
                     $user = null;
                 }
             }
@@ -422,15 +442,17 @@ class AuthController extends Controller
             ], 422);
         }
 
-        // Update password
+        // Update password and revoke all existing API tokens
         $user->password = \Illuminate\Support\Facades\Hash::make($request->input('password'));
         $user->save();
+        $user->tokens()->delete();
 
         // Invalidate tokens and OTP
         if ($resetToken) {
             \Illuminate\Support\Facades\Cache::forget("password_reset_token:{$resetToken}");
         }
         \Illuminate\Support\Facades\Cache::forget("password_otp:{$user->id}");
+        \Illuminate\Support\Facades\Cache::forget("password_otp_attempts:{$user->id}");
 
         return response()->json([
             'status' => true,

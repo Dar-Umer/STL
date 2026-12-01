@@ -38,6 +38,9 @@ class QrController extends Controller
         $baseQuery = QrCode::where(function ($q) use ($zoneId, $prefix) {
             $q->where('zone_id', $zoneId)->orWhere('prefix', $prefix);
         });
+        if (!$user->hasRole(['Admin', 'Super Admin']) && $user->lab_id) {
+            $baseQuery->where('lab_id', $user->lab_id);
+        }
 
         $totalGenerated = (clone $baseQuery)->count();
         $availableUnused = (clone $baseQuery)->where('is_used', false)->count();
@@ -204,15 +207,23 @@ class QrController extends Controller
         $query = QrCode::where(function ($q) use ($zoneId, $prefix) {
             $q->where('zone_id', $zoneId)->orWhere('prefix', $prefix);
         });
+        if (!$user->hasRole(['Admin', 'Super Admin']) && $user->lab_id) {
+            $query->where('lab_id', $user->lab_id);
+        }
 
         // Filter by sequence range or type
         if ($request->filled('start') && $request->filled('end')) {
-            $query->whereBetween('sequence', [(int) $request->start, (int) $request->end]);
+            $start = (int) $request->start;
+            $end = (int) $request->end;
+            if ($start < 1 || $end < $start || ($end - $start) > 500) {
+                return response()->json(['status' => 'error', 'message' => 'Invalid QR sequence range (max 500).'], 422);
+            }
+            $query->whereBetween('sequence', [$start, $end]);
         } elseif ($request->query('filter') === 'unused') {
             $query->where('is_used', false);
         }
 
-        $codes = $query->orderBy('sequence', 'asc')->get();
+        $codes = $query->orderBy('sequence', 'asc')->limit(500)->get();
 
         if ($codes->isEmpty()) {
             return response()->json([

@@ -40,13 +40,22 @@ class AuditLogger
 
     public static function logSettingsChange(array $oldValues, array $newValues): void
     {
+        $redact = function (array $values): array {
+            foreach ($values as $k => $v) {
+                if (preg_match('/(password|secret|token|credential|api_key)/i', (string) $k)) {
+                    $values[$k] = '[REDACTED]';
+                }
+            }
+            return $values;
+        };
+
         AuditLog::create([
             'user_id' => auth()->id(),
             'auditable_type' => Setting::class,
             'auditable_id' => null,
             'event' => 'settings_changed',
-            'old_values' => $oldValues,
-            'new_values' => $newValues,
+            'old_values' => $redact($oldValues),
+            'new_values' => $redact($newValues),
             'url' => Request::fullUrl(),
             'ip_address' => Request::ip(),
             'user_agent' => Request::userAgent(),

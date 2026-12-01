@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Admin;
 
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 use Illuminate\Support\Facades\Storage;
@@ -14,10 +15,13 @@ class FrontPageManager extends Component
     public string $heroTitle;
     public string $heroSubtitle;
     public $heroPhoto;
+    #[Locked]
     public ?string $heroPhotoPath = null;
     public $heroPhoto2;
+    #[Locked]
     public ?string $heroPhotoPath2 = null;
     public $heroPhoto3;
+    #[Locked]
     public ?string $heroPhotoPath3 = null;
     public string $heroBtnText;
     public string $heroBtnUrl;
@@ -28,8 +32,10 @@ class FrontPageManager extends Component
     public string $headerDeptUr;
     public string $headerDeptHi;
     public $headerEmblem;
+    #[Locked]
     public ?string $headerEmblemPath = null;
     public $headerFlag;
+    #[Locked]
     public ?string $headerFlagPath = null;
 
     // Notice
@@ -235,16 +241,38 @@ class FrontPageManager extends Component
         $this->footerCreditUrl = setting('front.footer_credit_url', 'https://theumer.store');
     }
 
+    private function authorizeAdmin(): void
+    {
+        abort_unless(auth()->user()?->hasRole('Admin'), 403);
+    }
+
+    private function safeDeletePublicPhoto(?string $path): void
+    {
+        if ($path && str_starts_with($path, 'photos/') && !str_contains($path, '..')) {
+            Storage::disk('public')->delete($path);
+        }
+    }
+
+    private function sanitizeUrl(string $url): string
+    {
+        $url = trim($url);
+        if ($url === '' || str_starts_with($url, '/') || str_starts_with($url, '#')) {
+            return $url ?: '#';
+        }
+        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+        return in_array($scheme, ['http', 'https'], true) ? $url : '#';
+    }
+
     public function updatedHeroPhoto()
     {
-        $this->validate(['heroPhoto' => 'image|mimes:jpg,jpeg,png|max:2048']);
+        $this->authorizeAdmin();
+        $this->validate(['heroPhoto' => 'image|mimes:jpg,jpeg,png,webp|max:2048']);
     }
 
     public function removeHeroPhoto()
     {
-        if ($this->heroPhotoPath) {
-            Storage::disk('public')->delete($this->heroPhotoPath);
-        }
+        $this->authorizeAdmin();
+        $this->safeDeletePublicPhoto(setting('front.hero_photo_path'));
         $this->heroPhotoPath = '';
         $this->heroPhoto = null;
         forget_setting('front.hero_photo_path');
@@ -252,14 +280,14 @@ class FrontPageManager extends Component
 
     public function updatedHeroPhoto2()
     {
-        $this->validate(['heroPhoto2' => 'image|mimes:jpg,jpeg,png|max:2048']);
+        $this->authorizeAdmin();
+        $this->validate(['heroPhoto2' => 'image|mimes:jpg,jpeg,png,webp|max:2048']);
     }
 
     public function removeHeroPhoto2()
     {
-        if ($this->heroPhotoPath2) {
-            Storage::disk('public')->delete($this->heroPhotoPath2);
-        }
+        $this->authorizeAdmin();
+        $this->safeDeletePublicPhoto(setting('front.hero_photo_path2'));
         $this->heroPhotoPath2 = '';
         $this->heroPhoto2 = null;
         forget_setting('front.hero_photo_path2');
@@ -267,14 +295,14 @@ class FrontPageManager extends Component
 
     public function updatedHeroPhoto3()
     {
-        $this->validate(['heroPhoto3' => 'image|mimes:jpg,jpeg,png|max:2048']);
+        $this->authorizeAdmin();
+        $this->validate(['heroPhoto3' => 'image|mimes:jpg,jpeg,png,webp|max:2048']);
     }
 
     public function removeHeroPhoto3()
     {
-        if ($this->heroPhotoPath3) {
-            Storage::disk('public')->delete($this->heroPhotoPath3);
-        }
+        $this->authorizeAdmin();
+        $this->safeDeletePublicPhoto(setting('front.hero_photo_path3'));
         $this->heroPhotoPath3 = '';
         $this->heroPhoto3 = null;
         forget_setting('front.hero_photo_path3');
@@ -282,14 +310,14 @@ class FrontPageManager extends Component
 
     public function updatedChoPhoto()
     {
-        $this->validate(['choPhoto' => 'image|mimes:jpg,jpeg,png|max:1024']);
+        $this->authorizeAdmin();
+        $this->validate(['choPhoto' => 'image|mimes:jpg,jpeg,png,webp|max:1024']);
     }
 
     public function removeChoPhoto()
     {
-        if ($this->choPhotoPath) {
-            Storage::disk('public')->delete($this->choPhotoPath);
-        }
+        $this->authorizeAdmin();
+        $this->safeDeletePublicPhoto(setting('front.cho_photo_path'));
         $this->choPhotoPath = '';
         $this->choPhoto = null;
         forget_setting('front.cho_photo_path');
@@ -297,14 +325,14 @@ class FrontPageManager extends Component
 
     public function updatedHeaderEmblem()
     {
-        $this->validate(['headerEmblem' => 'image|mimes:jpg,jpeg,png,svg|max:1024']);
+        $this->authorizeAdmin();
+        $this->validate(['headerEmblem' => 'image|mimes:jpg,jpeg,png,webp|max:1024']);
     }
 
     public function removeHeaderEmblem()
     {
-        if ($this->headerEmblemPath) {
-            Storage::disk('public')->delete($this->headerEmblemPath);
-        }
+        $this->authorizeAdmin();
+        $this->safeDeletePublicPhoto(setting('front.header_emblem_path'));
         $this->headerEmblemPath = '';
         $this->headerEmblem = null;
         forget_setting('front.header_emblem_path');
@@ -312,14 +340,14 @@ class FrontPageManager extends Component
 
     public function updatedHeaderFlag()
     {
-        $this->validate(['headerFlag' => 'image|mimes:jpg,jpeg,png,svg|max:1024']);
+        $this->authorizeAdmin();
+        $this->validate(['headerFlag' => 'image|mimes:jpg,jpeg,png,webp|max:1024']);
     }
 
     public function removeHeaderFlag()
     {
-        if ($this->headerFlagPath) {
-            Storage::disk('public')->delete($this->headerFlagPath);
-        }
+        $this->authorizeAdmin();
+        $this->safeDeletePublicPhoto(setting('front.header_flag_path'));
         $this->headerFlagPath = '';
         $this->headerFlag = null;
         forget_setting('front.header_flag_path');
@@ -327,14 +355,14 @@ class FrontPageManager extends Component
 
     public function updatedOgImage()
     {
-        $this->validate(['ogImage' => 'image|mimes:jpg,jpeg,png|max:2048']);
+        $this->authorizeAdmin();
+        $this->validate(['ogImage' => 'image|mimes:jpg,jpeg,png,webp|max:2048']);
     }
 
     public function removeOgImage()
     {
-        if ($this->ogImagePath) {
-            Storage::disk('public')->delete($this->ogImagePath);
-        }
+        $this->authorizeAdmin();
+        $this->safeDeletePublicPhoto(setting('front.og_image_path'));
         $this->ogImagePath = '';
         $this->ogImage = null;
         forget_setting('front.og_image_path');
@@ -392,40 +420,42 @@ class FrontPageManager extends Component
         }
 
         if ($this->choPhoto) {
-            $this->validate(['choPhoto' => 'image|mimes:jpg,jpeg,png|max:1024']);
+            $this->authorizeAdmin();
+            $this->validate(['choPhoto' => 'image|mimes:jpg,jpeg,png,webp|max:1024']);
             $path = $this->choPhoto->store('photos', 'public');
-            if ($this->choPhotoPath) {
-                Storage::disk('public')->delete($this->choPhotoPath);
-            }
+            $this->safeDeletePublicPhoto($this->choPhotoPath);
             $this->choPhotoPath = $path;
         }
 
         if ($this->headerEmblem) {
-            $this->validate(['headerEmblem' => 'image|mimes:jpg,jpeg,png,svg|max:1024']);
+            $this->authorizeAdmin();
+            $this->validate(['headerEmblem' => 'image|mimes:jpg,jpeg,png,webp|max:1024']);
             $path = $this->headerEmblem->store('photos', 'public');
-            if ($this->headerEmblemPath) {
-                Storage::disk('public')->delete($this->headerEmblemPath);
-            }
+            $this->safeDeletePublicPhoto($this->headerEmblemPath);
             $this->headerEmblemPath = $path;
         }
 
         if ($this->ogImage) {
-            $this->validate(['ogImage' => 'image|mimes:jpg,jpeg,png|max:2048']);
+            $this->authorizeAdmin();
+            $this->validate(['ogImage' => 'image|mimes:jpg,jpeg,png,webp|max:2048']);
             $path = $this->ogImage->store('photos', 'public');
-            if ($this->ogImagePath) {
-                Storage::disk('public')->delete($this->ogImagePath);
-            }
+            $this->safeDeletePublicPhoto($this->ogImagePath);
             $this->ogImagePath = $path;
         }
 
         if ($this->headerFlag) {
-            $this->validate(['headerFlag' => 'image|mimes:jpg,jpeg,png,svg|max:1024']);
+            $this->authorizeAdmin();
+            $this->validate(['headerFlag' => 'image|mimes:jpg,jpeg,png,webp|max:1024']);
             $path = $this->headerFlag->store('photos', 'public');
-            if ($this->headerFlagPath) {
-                Storage::disk('public')->delete($this->headerFlagPath);
-            }
+            $this->safeDeletePublicPhoto($this->headerFlagPath);
             $this->headerFlagPath = $path;
         }
+
+        $this->heroBtnUrl = $this->sanitizeUrl($this->heroBtnUrl);
+        $this->feature5Url = $this->sanitizeUrl($this->feature5Url ?? '');
+        $this->feature6Url = $this->sanitizeUrl($this->feature6Url ?? '');
+        $this->ctaBtnUrl = $this->sanitizeUrl($this->ctaBtnUrl ?? '');
+        $this->footerCreditUrl = $this->sanitizeUrl($this->footerCreditUrl ?? '');
 
         set_setting('front.hero_title', $this->heroTitle);
         set_setting('front.hero_subtitle', $this->heroSubtitle);

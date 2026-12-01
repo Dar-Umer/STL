@@ -13,9 +13,17 @@ class BackfillReportTokens extends Command
 
     public function handle()
     {
-        $count = SoilSample::whereNull('report_token')->count();
-        SoilSample::whereNull('report_token')->each(function ($sample) {
-            $sample->update(['report_token' => Str::random(32)]);
+        $count = 0;
+        SoilSample::whereNull('report_token')->chunkById(200, function ($samples) use (&$count) {
+            foreach ($samples as $sample) {
+                $token = Str::random(32);
+                while (SoilSample::where('report_token', $token)->exists()) {
+                    $token = Str::random(32);
+                }
+                $sample->report_token = $token;
+                $sample->save();
+                $count++;
+            }
         });
         $this->info("Backfilled {$count} samples.");
     }

@@ -11,18 +11,15 @@ class SampleDocumentController extends Controller
     private function authorizeSampleAccess(SoilSample $sample): void
     {
         $user = auth()->user() ?? request()->user();
+        if (!$user) abort(401);
         if ($user->hasRole('Admin')) return;
         if ($user->hasRole('Farmer')) {
             $farmer = $user->farmer;
             if (!$farmer || $sample->farmer_id !== $farmer->id) abort(403);
             return;
         }
-        if ($user->hasRole('Lab Manager')) {
-            if ($sample->lab_id !== $user->lab_id) abort(403);
-            return;
-        }
-        if ($user->hasRole('Field Official')) {
-            if ($sample->lab_id !== $user->lab_id) abort(403);
+        if ($user->hasRole(['Lab Manager', 'Lab Technician', 'Field Official'])) {
+            if (!$user->lab_id || $sample->lab_id !== $user->lab_id) abort(403);
             return;
         }
         abort(403);
@@ -87,7 +84,12 @@ class SampleDocumentController extends Controller
 
     public function evaluationBatchPdf($batchId)
     {
+        $user = auth()->user();
         $batch = \App\Models\EvaluationBatch::with(['lab', 'receivedBy'])->findOrFail($batchId);
+
+        if (!$user || (!$user->hasRole('Admin') && (!$user->lab_id || $batch->lab_id !== $user->lab_id))) {
+            abort(403);
+        }
 
         $samples = SoilSample::with([
             'farmer.state', 'farmer.district', 'farmer.zone', 'farmer.panchayat', 'farmer.village',
@@ -102,7 +104,7 @@ class SampleDocumentController extends Controller
             ->orderBy('order_column', 'asc')
             ->get();
 
-        $lab = $batch->lab ?? (auth()->user()?->lab ?? \App\Models\Lab::first());
+        $lab = $batch->lab ?? ($user?->lab ?? \App\Models\Lab::first());
 
         $pdf = Pdf::loadView('pdf.evaluation-sheet', compact('batch', 'samples', 'parameters', 'lab'))
             ->setPaper('a4', 'portrait');
@@ -112,24 +114,39 @@ class SampleDocumentController extends Controller
 
     public function evaluationSelectedPdf(\Illuminate\Http\Request $request)
     {
+        $user = auth()->user();
+        if (!$user) {
+            abort(401);
+        }
+
         $ids = $request->input('ids', []);
         if (is_string($ids)) {
             $ids = array_filter(explode(',', $ids));
         }
 
+        $ids = array_values(array_unique(array_filter(array_map('intval', (array) $ids))));
         if (empty($ids)) {
             abort(400, 'No samples selected.');
         }
+        if (count($ids) > 200) {
+            abort(400, 'Too many samples selected (maximum 200).');
+        }
 
-        $samples = SoilSample::with([
+        $query = SoilSample::with([
             'farmer.state', 'farmer.district', 'farmer.zone', 'farmer.panchayat', 'farmer.village',
             'plot.crop', 'plot.soilType',
             'results.parameter',
             'evaluationBatch',
-        ])
-        ->whereIn('id', $ids)
-        ->orderBy('lab_number', 'asc')
-        ->get();
+        ])->whereIn('id', $ids);
+
+        if (!$user->hasRole('Admin')) {
+            if (!$user->lab_id) {
+                abort(403);
+            }
+            $query->where('lab_id', $user->lab_id);
+        }
+
+        $samples = $query->orderBy('lab_number', 'asc')->get();
 
         $parameters = \App\Models\SoilTestParameter::where('is_active', true)
             ->orderBy('order_column', 'asc')

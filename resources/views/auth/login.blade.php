@@ -302,7 +302,7 @@
                 @foreach($errors->all() as $error)
                     <div class="error-alert">
                         <i class="fas fa-exclamation-circle"></i>
-                        <span>{!! $error !!}</span>
+                        <span>{{ $error }}</span>
                     </div>
                 @endforeach
             @endif

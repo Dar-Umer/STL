@@ -6,18 +6,25 @@ use App\Models\ChemicalParameterConsumption;
 use App\Models\LabChemical;
 use App\Models\SoilTestParameter;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class ConsumptionRules extends Component
 {
     use AuthorizesRequests;
 
+    #[Locked]
     public $chemical;
     public $rules = [];
 
     public function mount($chemical)
     {
+        $this->authorize('manage-inventory');
         $this->chemical = LabChemical::with('consumptionRules')->findOrFail($chemical);
+        $user = auth()->user();
+        if (!$user->hasRole('Admin') && (!$user->lab_id || $this->chemical->lab_id !== $user->lab_id)) {
+            abort(403, 'Unauthorized access to another lab chemical.');
+        }
 
         $parameters = SoilTestParameter::where('is_active', true)->orderBy('order_column')->get();
         $existing = $this->chemical->consumptionRules->keyBy('soil_test_parameter_id');
@@ -41,6 +48,11 @@ class ConsumptionRules extends Component
 
     public function save()
     {
+        $this->authorize('manage-inventory');
+        $user = auth()->user();
+        if (!$user->hasRole('Admin') && (!$user->lab_id || $this->chemical->lab_id !== $user->lab_id)) {
+            abort(403);
+        }
         foreach ($this->rules as $paramId => $data) {
             if ($data['enabled'] && $data['amount'] > 0) {
                 ChemicalParameterConsumption::updateOrCreate(

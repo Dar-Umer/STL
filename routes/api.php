@@ -14,10 +14,10 @@ use App\Http\Controllers\SampleDocumentController;
 use Illuminate\Support\Facades\Route;
 
 // ---- Public Auth ----
-Route::post('/auth/login', [AuthController::class, 'login']);
-Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword']);
-Route::post('/auth/verify-otp', [AuthController::class, 'verifyOtp']);
-Route::post('/auth/reset-password', [AuthController::class, 'resetPassword']);
+Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:5,15');
+Route::post('/auth/verify-otp', [AuthController::class, 'verifyOtp'])->middleware('throttle:5,15');
+Route::post('/auth/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:5,15');
 
 // ---- Front Page (public - needed for maintenance mode check before login) ----
 Route::get('/front-page', [FrontPageController::class, 'index']);
@@ -38,14 +38,16 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/soil-colors', [ReferenceController::class, 'soilColors']);
 
     // ---- Sample Requests ----
-    Route::get('/notifications/pending-requests', [NotificationController::class, 'pendingRequests']);
+    Route::middleware('role:Field Official|Lab Manager|Admin')->group(function () {
+        Route::get('/notifications/pending-requests', [NotificationController::class, 'pendingRequests']);
+        Route::get('/requests/{id}', [NotificationController::class, 'requestDetail']);
+        Route::post('/requests/{id}/accept', [NotificationController::class, 'acceptRequest']);
+        Route::post('/requests/{id}/prepare-farmer', [NotificationController::class, 'prepareFarmer']);
+    });
     Route::get('/notifications', [NotificationController::class, 'listAll']);
     Route::get('/notifications/unread', [NotificationController::class, 'unreadNotifications']);
     Route::post('/notifications/register-device', [NotificationController::class, 'registerDevice']);
     Route::post('/notifications/mark-read', [NotificationController::class, 'markRead']);
-    Route::get('/requests/{id}', [NotificationController::class, 'requestDetail']);
-    Route::post('/requests/{id}/accept', [NotificationController::class, 'acceptRequest']);
-    Route::post('/requests/{id}/prepare-farmer', [NotificationController::class, 'prepareFarmer']);
 
     // ---- Farmers ----
     Route::middleware('permission:register-farmers')->group(function () {
@@ -78,23 +80,30 @@ Route::middleware('auth:sanctum')->group(function () {
     });
 
     // ---- QR Code Generation & PDF (User End) ----
-    Route::get('/qr-codes', [\App\Http\Controllers\Api\QrController::class, 'index']);
-    Route::post('/qr-codes/generate', [\App\Http\Controllers\Api\QrController::class, 'generate']);
-    Route::get('/qr-codes/pdf', [\App\Http\Controllers\Api\QrController::class, 'downloadPdf']);
+    Route::middleware('role:Field Official|Lab Manager|Lab Technician|Admin')->group(function () {
+        Route::get('/qr-codes', [\App\Http\Controllers\Api\QrController::class, 'index']);
+        Route::post('/qr-codes/generate', [\App\Http\Controllers\Api\QrController::class, 'generate']);
+        Route::get('/qr-codes/pdf', [\App\Http\Controllers\Api\QrController::class, 'downloadPdf']);
+    });
 
     // ---- Targets ----
     Route::get('/targets', [TargetController::class, 'index']);
 
     // ---- Covering Letter ----
-    Route::get('/covering-letter/data', [\App\Http\Controllers\Api\CoveringLetterController::class, 'getData']);
-    Route::post('/covering-letter/pdf', [\App\Http\Controllers\Api\CoveringLetterController::class, 'generatePdf']);
-    Route::post('/covering-letter/save-defaults', [\App\Http\Controllers\Api\CoveringLetterController::class, 'saveUserDefaults']);
-    Route::post('/covering-letter/reset-defaults', [\App\Http\Controllers\Api\CoveringLetterController::class, 'resetUserDefaults']);
+    Route::middleware('role:Field Official|Lab Manager|Admin')->group(function () {
+        Route::get('/covering-letter/data', [\App\Http\Controllers\Api\CoveringLetterController::class, 'getData']);
+        Route::post('/covering-letter/pdf', [\App\Http\Controllers\Api\CoveringLetterController::class, 'generatePdf']);
+        Route::post('/covering-letter/save-defaults', [\App\Http\Controllers\Api\CoveringLetterController::class, 'saveUserDefaults']);
+        Route::post('/covering-letter/reset-defaults', [\App\Http\Controllers\Api\CoveringLetterController::class, 'resetUserDefaults']);
+    });
 
     // ---- Dispatch Batches ----
-    Route::get('/dispatch-batches', [\App\Http\Controllers\Api\DispatchBatchController::class, 'index']);
-    Route::get('/dispatch-batches/{id}', [\App\Http\Controllers\Api\DispatchBatchController::class, 'show']);
-    Route::get('/dispatch-batches/{id}/pdf', [\App\Http\Controllers\Api\DispatchBatchController::class, 'downloadPdf']);
-    Route::delete('/dispatch-batches/{id}', [\App\Http\Controllers\Api\DispatchBatchController::class, 'destroy']);
-    Route::post('/dispatch-batches/{id}/receive', [\App\Http\Controllers\Api\DispatchBatchController::class, 'receive']);
+    Route::middleware('role:Field Official|Lab Manager|Lab Technician|Admin')->group(function () {
+        Route::get('/dispatch-batches', [\App\Http\Controllers\Api\DispatchBatchController::class, 'index']);
+        Route::get('/dispatch-batches/{id}', [\App\Http\Controllers\Api\DispatchBatchController::class, 'show']);
+        Route::get('/dispatch-batches/{id}/pdf', [\App\Http\Controllers\Api\DispatchBatchController::class, 'downloadPdf']);
+        Route::delete('/dispatch-batches/{id}', [\App\Http\Controllers\Api\DispatchBatchController::class, 'destroy']);
+    });
+    Route::post('/dispatch-batches/{id}/receive', [\App\Http\Controllers\Api\DispatchBatchController::class, 'receive'])
+        ->middleware('role:Lab Manager|Lab Technician|Admin');
 });

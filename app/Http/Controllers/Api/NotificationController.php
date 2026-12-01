@@ -45,7 +45,12 @@ class NotificationController extends Controller
 
     public function requestDetail($id)
     {
+        $user = request()->user();
         $request = SampleRequest::with('zone')->findOrFail($id);
+
+        if (!$user->hasRole('Admin') && (!$user->zone_id || $request->zone_id !== $user->zone_id)) {
+            return response()->json(['message' => 'Unauthorized access to this zone request.'], 403);
+        }
 
         return response()->json(['data' => [
             'id' => $request->id,
@@ -89,7 +94,12 @@ class NotificationController extends Controller
 
     public function acceptRequest($id)
     {
+        $user = request()->user();
         $request = SampleRequest::findOrFail($id);
+
+        if (!$user->hasRole('Admin') && (!$user->zone_id || $request->zone_id !== $user->zone_id)) {
+            return response()->json(['message' => 'Unauthorized access to this zone request.'], 403);
+        }
 
         if (!in_array($request->status, ['pending', 'assigned'])) {
             return response()->json(['message' => 'Request cannot be accepted in its current state.'], 422);
@@ -114,6 +124,10 @@ class NotificationController extends Controller
     {
         $sampleRequest = SampleRequest::with('zone')->findOrFail($id);
         $user = request()->user();
+
+        if (!$user->hasRole('Admin') && (!$user->zone_id || $sampleRequest->zone_id !== $user->zone_id)) {
+            return response()->json(['message' => 'Unauthorized access to this zone request.'], 403);
+        }
 
         $existing = Farmer::where('phone', $sampleRequest->farmer_phone)->first();
         if ($existing) {
@@ -246,7 +260,7 @@ class NotificationController extends Controller
         if ($request->boolean('all')) {
             $query->update(['is_read' => true]);
         } elseif ($request->filled('ids')) {
-            Notification::whereIn('id', $request->ids)->update(['is_read' => true]);
+            (clone $query)->whereIn('id', $request->ids)->update(['is_read' => true]);
         }
 
         return response()->json(['message' => 'Notifications marked as read.']);

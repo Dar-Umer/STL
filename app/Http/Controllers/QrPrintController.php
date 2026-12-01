@@ -11,7 +11,12 @@ class QrPrintController extends Controller
         $query = QrCode::where('prefix', $prefix);
 
         if (request()->has('start') && request()->has('end')) {
-            $query->whereBetween('sequence', [(int) request('start'), (int) request('end')]);
+            $start = (int) request('start');
+            $end = (int) request('end');
+            if ($start < 1 || $end < $start || ($end - $start) > 500) {
+                abort(400, 'Invalid QR sequence range (max 500).');
+            }
+            $query->whereBetween('sequence', [$start, $end]);
         }
 
         $user = auth()->user();
@@ -19,13 +24,16 @@ class QrPrintController extends Controller
             if (request()->has('lab_id')) {
                 $query->where('lab_id', (int) request('lab_id'));
             }
-        } elseif ($user->hasRole('Lab Manager')) {
+        } elseif ($user->hasRole(['Lab Manager', 'Lab Technician'])) {
+            if (!$user->lab_id) {
+                abort(403);
+            }
             $query->where('lab_id', $user->lab_id);
         } else {
             $query->where('created_by', $user->id);
         }
 
-        $codes = $query->orderBy('sequence')->get();
+        $codes = $query->orderBy('sequence')->limit(500)->get();
 
         if ($codes->isEmpty()) {
             abort(404, 'No QR codes found for this prefix.');
@@ -41,9 +49,12 @@ class QrPrintController extends Controller
 
     public function printSelected()
     {
-        $ids = explode(',', request('ids'));
+        $ids = array_values(array_unique(array_filter(array_map('intval', explode(',', (string) request('ids'))))));
         if (empty($ids)) {
             abort(404, 'No QR codes specified.');
+        }
+        if (count($ids) > 200) {
+            abort(400, 'Too many QR codes selected (maximum 200).');
         }
 
         $query = QrCode::whereIn('id', $ids);
@@ -52,7 +63,10 @@ class QrPrintController extends Controller
             if (request()->has('lab_id')) {
                 $query->where('lab_id', (int) request('lab_id'));
             }
-        } elseif ($user->hasRole('Lab Manager')) {
+        } elseif ($user->hasRole(['Lab Manager', 'Lab Technician'])) {
+            if (!$user->lab_id) {
+                abort(403);
+            }
             $query->where('lab_id', $user->lab_id);
         } else {
             $query->where('created_by', $user->id);

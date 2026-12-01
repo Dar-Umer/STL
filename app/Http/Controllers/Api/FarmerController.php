@@ -10,30 +10,61 @@ use Illuminate\Support\Facades\Validator;
 
 class FarmerController extends Controller
 {
+    private function maskAadhaar(?string $aadhar): ?string
+    {
+        if (!$aadhar) {
+            return null;
+        }
+        return 'XXXX-XXXX-' . substr($aadhar, -4);
+    }
+
+    private function escapeLike(string $value): string
+    {
+        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
+    }
+
+    private function authorizeFarmerAccess($user, Farmer $farmer): void
+    {
+        if ($user->hasRole('Admin')) {
+            return;
+        }
+        if (!$user->lab_id || $farmer->lab_id !== $user->lab_id) {
+            abort(403, 'Unauthorized access to this farmer record.');
+        }
+        if ($user->hasRole('Field Official') && $user->zone_id && $farmer->zone_id !== $user->zone_id) {
+            abort(403, 'Unauthorized access to this zone farmer.');
+        }
+    }
+
     public function index(Request $request)
     {
         $user = $request->user();
-        $zoneId = $request->query('zone_id');
-
-        // Automatically scope to the authenticated user's zone if assigned
-        if (!$zoneId && $user && $user->zone_id) {
-            $zoneId = $user->zone_id;
-        }
+        $isAdmin = $user->hasRole('Admin');
+        $zoneId = $isAdmin ? $request->query('zone_id') : $user->zone_id;
 
         $query = Farmer::with(['state', 'district', 'zone', 'panchayat', 'village', 'lab'])
             ->withCount('plots');
 
+        if (!$isAdmin) {
+            if (!$user->lab_id) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $query->where('lab_id', $user->lab_id);
+            }
+        }
+
         if ($zoneId) {
-            $query->where('zone_id', $zoneId);
+            $query->where('zone_id', (int) $zoneId);
         }
 
         if ($search = $request->query('search')) {
-            $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('phone', 'like', "%{$search}%")
-                  ->orWhere('parentage', 'like', "%{$search}%")
-                  ->orWhere('aadhar_no', 'like', "%{$search}%")
-                  ->orWhereHas('village', fn($vq) => $vq->where('name', 'like', "%{$search}%"));
+            $escaped = $this->escapeLike(substr(trim((string) $search), 0, 100));
+            $query->where(function ($q) use ($escaped) {
+                $q->where('name', 'like', "%{$escaped}%")
+                  ->orWhere('phone', 'like', "%{$escaped}%")
+                  ->orWhere('parentage', 'like', "%{$escaped}%")
+                  ->orWhere('aadhar_no', 'like', "%{$escaped}%")
+                  ->orWhereHas('village', fn($vq) => $vq->where('name', 'like', "%{$escaped}%"));
             });
         }
 
@@ -45,7 +76,7 @@ class FarmerController extends Controller
                 'name' => $f->name,
                 'phone' => $f->phone,
                 'parentage' => $f->parentage,
-                'aadhar_no' => $f->aadhar_no,
+                'aadhar_no' => $this->maskAadhaar($f->aadhar_no),
                 'state' => $f->state ? ['id' => $f->state->id, 'name' => $f->state->name] : null,
                 'district' => $f->district ? ['id' => $f->district->id, 'name' => $f->district->name] : null,
                 'zone' => $f->zone ? ['id' => $f->zone->id, 'name' => $f->zone->name] : null,
@@ -71,19 +102,29 @@ class FarmerController extends Controller
         }
 
         $user = $request->user();
-        $zoneId = $request->query('zone_id', $user?->zone_id);
+        $isAdmin = $user->hasRole('Admin');
+        $zoneId = $isAdmin ? $request->query('zone_id', $user?->zone_id) : $user?->zone_id;
 
         $query = Farmer::with(['state', 'district', 'zone', 'panchayat', 'village', 'lab'])
             ->withCount('plots');
 
-        if ($zoneId) {
-            $query->where('zone_id', $zoneId);
+        if (!$isAdmin) {
+            if (!$user->lab_id) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $query->where('lab_id', $user->lab_id);
+            }
         }
 
-        $farmers = $query->where(function ($sub) use ($q) {
-                $sub->where('name', 'like', "%{$q}%")
-                    ->orWhere('phone', 'like', "%{$q}%")
-                    ->orWhere('aadhar_no', 'like', "%{$q}%");
+        if ($zoneId) {
+            $query->where('zone_id', (int) $zoneId);
+        }
+
+        $escaped = $this->escapeLike(substr(trim((string) $q), 0, 100));
+        $farmers = $query->where(function ($sub) use ($escaped) {
+                $sub->where('name', 'like', "%{$escaped}%")
+                    ->orWhere('phone', 'like', "%{$escaped}%")
+                    ->orWhere('aadhar_no', 'like', "%{$escaped}%");
             })
             ->orderBy('name')
             ->limit(20)
@@ -93,7 +134,7 @@ class FarmerController extends Controller
                 'name' => $f->name,
                 'phone' => $f->phone,
                 'parentage' => $f->parentage,
-                'aadhar_no' => $f->aadhar_no,
+                'aadhar_no' => $this->maskAadhaar($f->aadhar_no),
                 'state' => $f->state ? ['id' => $f->state->id, 'name' => $f->state->name] : null,
                 'district' => $f->district ? ['id' => $f->district->id, 'name' => $f->district->name] : null,
                 'zone' => $f->zone ? ['id' => $f->zone->id, 'name' => $f->zone->name] : null,
@@ -109,6 +150,7 @@ class FarmerController extends Controller
     public function show($id)
     {
         $farmer = Farmer::with(['state', 'district', 'zone', 'panchayat', 'village', 'lab'])->withCount('plots')->findOrFail($id);
+        $this->authorizeFarmerAccess(request()->user(), $farmer);
 
         $f = $farmer;
         return response()->json([
@@ -117,7 +159,7 @@ class FarmerController extends Controller
                 'name' => $f->name,
                 'phone' => $f->phone,
                 'parentage' => $f->parentage,
-                'aadhar_no' => $f->aadhar_no,
+                'aadhar_no' => $this->maskAadhaar($f->aadhar_no),
                 'state' => $f->state ? ['id' => $f->state->id, 'name' => $f->state->name] : null,
                 'district' => $f->district ? ['id' => $f->district->id, 'name' => $f->district->name] : null,
                 'zone' => $f->zone ? ['id' => $f->zone->id, 'name' => $f->zone->name] : null,
@@ -132,6 +174,7 @@ class FarmerController extends Controller
     public function plots($id)
     {
         $farmer = Farmer::findOrFail($id);
+        $this->authorizeFarmerAccess(request()->user(), $farmer);
         $plots = Plot::with(['soilType', 'crop', 'soilColor'])
             ->where('farmer_id', $farmer->id)
             ->orderBy('plot_name')
@@ -184,9 +227,16 @@ class FarmerController extends Controller
         }
 
         $data = $validator->validated();
+        $user = $request->user();
+        if (!$user->hasRole('Admin')) {
+            if (!$user->lab_id) {
+                return response()->json(['message' => 'No lab assigned to your account.'], 403);
+            }
+            $data['lab_id'] = $user->lab_id;
+        }
         $data['name'] = ucwords(strtolower(trim($data['name'])));
         $data['parentage'] = ucwords(strtolower(trim($data['parentage'])));
-        $data['created_by'] = $request->user()->id;
+        $data['created_by'] = $user->id;
 
         $farmer = Farmer::create($data);
         $farmer->load(['state', 'district', 'zone', 'panchayat', 'village', 'lab']);

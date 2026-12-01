@@ -36,9 +36,10 @@ trait Auditable
             $old = [];
             $new = [];
             $changed = $model->getChanges();
+            $hidden = $model->getAuditedHidden();
 
             foreach ($changed as $key => $value) {
-                if (in_array($key, ['updated_at'])) continue;
+                if (in_array($key, ['updated_at'], true) || in_array($key, $hidden, true)) continue;
                 $old[$key] = $model->getOriginal($key);
                 $new[$key] = $value;
             }

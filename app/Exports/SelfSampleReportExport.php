@@ -52,7 +52,7 @@ class SelfSampleReportExport implements FromCollection, WithHeadings, WithMappin
         $rate = $lab->self_samples_count > 0
             ? round(($lab->self_reported_count / $lab->self_samples_count) * 100, 1)
             : 0;
-        return [
+        return array_map('sanitize_csv_cell', [
             $lab->name,
             $lab->code,
             $lab->self_samples_count,
@@ -60,7 +60,7 @@ class SelfSampleReportExport implements FromCollection, WithHeadings, WithMappin
             $lab->self_testing_count,
             $lab->self_reported_count,
             $rate,
-        ];
+        ]);
     }
 
     public function registerEvents(): array

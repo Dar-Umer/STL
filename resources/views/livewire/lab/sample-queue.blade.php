@@ -1,5 +1,5 @@
 <div class="space-y-6">
-    <script src="https://unpkg.com/html5-qrcode" defer></script>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
     <script>
     let beepCtx = null;
     function beepTone(freq) {
@@ -154,7 +154,7 @@
                 </div>
             </div>
             <div class="flex items-center gap-2 w-full md:w-auto">
-                <a href="{{ route('lab.evaluations.batch.pdf', session('receivedBatch')['id']) }}" target="_blank"
+                <a href="{{ route('lab.evaluations.batch.pdf', session('receivedBatch')['id']) }}" target="_blank" rel="noopener noreferrer"
                    class="flex-1 md:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-md shadow-emerald-600/25 transition">
                     <i class="fas fa-file-pdf"></i>
                     <span>Print Evaluation Sheet</span>

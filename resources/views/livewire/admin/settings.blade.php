@@ -259,7 +259,7 @@
                         </div>
                         <div>
                             <label class="block text-xs font-semibold uppercase tracking-wider text-gray-700 mb-1">Secret Key</label>
-                            <input wire:model="recaptchaSecretKey" type="text" placeholder="6Lc..."
+                            <input wire:model="recaptchaSecretKey" type="password" placeholder="Leave blank to keep existing key" autocomplete="new-password"
                                    class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-900 font-mono focus:outline-none focus:bg-white focus:border-emerald-500 transition">
                         </div>
                     </div>

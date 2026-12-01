@@ -26,7 +26,11 @@ class FirebaseService
             return 0;
         }
 
-        $projectId = $serviceAccount['project_id'];
+        $projectId = (string) ($serviceAccount['project_id'] ?? '');
+        if (!preg_match('/^[a-z0-9-]+$/', $projectId)) {
+            Log::warning('Invalid Firebase project_id format');
+            return 0;
+        }
         $payloadData = collect(array_merge($data, ['click_action' => 'FLUTTER_NOTIFICATION_CLICK']))
             ->map(fn($v) => (string) $v)
             ->toArray();
@@ -35,6 +39,8 @@ class FirebaseService
         foreach ($tokens as $token) {
             try {
                 $response = Http::withToken($accessToken)
+                    ->timeout(10)
+                    ->connectTimeout(5)
                     ->post("https://fcm.googleapis.com/v1/projects/{$projectId}/messages:send", [
                         'message' => [
                             'token' => $token,
@@ -87,7 +93,7 @@ class FirebaseService
 
         $account = $json ? json_decode($json, true) : null;
 
-        if (!$account || empty($account['client_email']) || empty($account['private_key'])) {
+        if (!$account || empty($account['client_email']) || empty($account['private_key']) || empty($account['project_id'])) {
             return null;
         }
 
@@ -96,6 +102,12 @@ class FirebaseService
 
     private static function accessToken(array $serviceAccount): ?string
     {
+        $cacheKey = 'fcm_oauth_access_token_' . md5((string) ($serviceAccount['project_id'] ?? ''));
+        $cached = \Illuminate\Support\Facades\Cache::get($cacheKey);
+        if (is_string($cached) && $cached !== '') {
+            return $cached;
+        }
+
         $now = time();
         $jwt = self::generateJwtAssertion($serviceAccount, $now);
 
@@ -104,13 +116,20 @@ class FirebaseService
         }
 
         try {
-            $response = Http::asForm()->post('https://oauth2.googleapis.com/token', [
-                'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-                'assertion' => $jwt,
-            ]);
+            $response = Http::asForm()
+                ->timeout(10)
+                ->connectTimeout(5)
+                ->post('https://oauth2.googleapis.com/token', [
+                    'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+                    'assertion' => $jwt,
+                ]);
 
             $result = $response->json();
-            return $result['access_token'] ?? null;
+            $token = $result['access_token'] ?? null;
+            if ($token) {
+                \Illuminate\Support\Facades\Cache::put($cacheKey, $token, now()->addMinutes(55));
+            }
+            return $token;
         } catch (\Exception $e) {
             Log::warning('FCM OAuth2 token exchange failed: ' . $e->getMessage());
             return null;
@@ -136,7 +155,6 @@ class FirebaseService
 
         $signature = '';
         openssl_sign("{$header}.{$payload}", $signature, $key, 'sha256WithRSAEncryption');
-        openssl_free_key($key);
 
         return "{$header}.{$payload}." . self::base64UrlEncode($signature);
     }

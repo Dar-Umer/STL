@@ -390,7 +390,7 @@
                                         <span>Test</span>
                                     </a>
                                 @else
-                                    <a href="{{ route('field.samples.report', $sample->id) }}" target="_blank"
+                                    <a href="{{ route('field.samples.report', $sample->id) }}" target="_blank" rel="noopener noreferrer"
                                        class="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-gray-700 bg-white border border-gray-200 hover:bg-gray-50 rounded-lg shadow-xs transition active:scale-[0.98]">
                                         <i class="fas fa-file-pdf text-[10px] text-rose-500"></i>
                                         <span>Report</span>
@@ -468,7 +468,7 @@
                                 <td class="px-5 py-3 text-gray-700 font-medium">{{ $sample->farmer->name ?? '—' }}</td>
                                 <td class="px-5 py-3 text-gray-400">{{ $sample->analyzed_at?->format('d M Y') ?? '—' }}</td>
                                 <td class="px-5 py-3 text-right">
-                                    <a href="{{ route('field.samples.report', $sample->id) }}" target="_blank"
+                                    <a href="{{ route('field.samples.report', $sample->id) }}" target="_blank" rel="noopener noreferrer"
                                        class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition">
                                         <i class="fas fa-file-pdf text-[10px]"></i>
                                         <span>PDF</span>

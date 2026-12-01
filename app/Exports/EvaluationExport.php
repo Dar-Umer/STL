@@ -101,7 +101,7 @@ class EvaluationExport implements FromCollection, WithHeadings, WithMapping, Sho
         $row[] = $sample->analyzed_at ? $sample->analyzed_at->format('d/m/Y') : '—';
         $row[] = $sample->evaluation_remarks ?? '';
 
-        return $row;
+        return array_map('sanitize_csv_cell', $row);
     }
 
     public function styles(Worksheet $sheet)

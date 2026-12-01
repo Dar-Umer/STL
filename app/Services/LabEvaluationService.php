@@ -46,7 +46,8 @@ class LabEvaluationService
         }
 
         return DB::transaction(function () use ($count) {
-            $currentNext = (int) setting('lab_number_next', 1001);
+            $setting = \App\Models\Setting::where('key', 'lab_number_next')->lockForUpdate()->first();
+            $currentNext = $setting ? (int) $setting->value : (int) setting('lab_number_next', 1001);
             $codes = [];
             $num = $currentNext;
 
@@ -136,12 +137,14 @@ class LabEvaluationService
     /**
      * Backfill lab numbers for existing received or reported samples that don't have one.
      */
-    public static function backfillMissingLabNumbers(): int
+    public static function backfillMissingLabNumbers(?int $labId = null): int
     {
-        $samples = SoilSample::whereNull('lab_number')
-            ->whereIn('status', ['received', 'testing', 'reported'])
-            ->orderBy('id', 'asc')
-            ->get();
+        $query = SoilSample::whereNull('lab_number')
+            ->whereIn('status', ['received', 'testing', 'reported']);
+        if ($labId !== null) {
+            $query->where('lab_id', $labId);
+        }
+        $samples = $query->orderBy('id', 'asc')->get();
 
         if ($samples->isEmpty()) {
             return 0;
@@ -150,9 +153,16 @@ class LabEvaluationService
         return DB::transaction(function () use ($samples) {
             $codes = self::allocateLabNumbers($samples->count());
 
+            $baseBatchCode = 'EVB-LEGACY-' . date('Ymd');
+            $batchCode = $baseBatchCode;
+            $suffix = 1;
+            while (EvaluationBatch::where('batch_code', $batchCode)->exists()) {
+                $batchCode = $baseBatchCode . '-' . $suffix++;
+            }
+
             // Create a legacy evaluation batch for backfilled records
             $batch = EvaluationBatch::create([
-                'batch_code' => 'EVB-LEGACY-' . date('Ymd'),
+                'batch_code' => $batchCode,
                 'lab_id' => $samples->first()->lab_id,
                 'received_by' => auth()->id() ?? 1,
                 'sample_count' => $samples->count(),

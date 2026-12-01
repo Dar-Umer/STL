@@ -105,8 +105,32 @@ class MenuManager extends Component
         $this->footerLinks = array_values($this->footerLinks);
     }
 
+    private function sanitizeUrl(string $url): string
+    {
+        $url = trim($url);
+        if ($url === '' || str_starts_with($url, '/') || str_starts_with($url, '#')) {
+            return $url ?: '#';
+        }
+        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+        return in_array($scheme, ['http', 'https'], true) ? $url : '#';
+    }
+
     public function save()
     {
+        abort_unless(auth()->user()?->hasRole('Admin'), 403);
+        foreach ($this->menuItems as &$item) {
+            if (isset($item['url'])) {
+                $item['url'] = $this->sanitizeUrl((string) $item['url']);
+            }
+        }
+        unset($item);
+        foreach ($this->footerLinks as &$link) {
+            if (isset($link['url'])) {
+                $link['url'] = $this->sanitizeUrl((string) $link['url']);
+            }
+        }
+        unset($link);
+
         set_setting('front.nav_menu', json_encode($this->menuItems));
         set_setting('front.footer_links', json_encode($this->footerLinks));
 

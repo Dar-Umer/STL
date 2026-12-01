@@ -94,7 +94,7 @@
                             <td class="px-6 py-4">
                                 <span class="font-semibold text-gray-900 block group-hover:text-emerald-700 transition">{{ $req->farmer_name }}</span>
                                 @if($req->aadhar_no)
-                                    <span class="text-[11px] text-gray-500 font-mono block mt-0.5">UID: {{ $req->aadhar_no }}</span>
+                                    <span class="text-[11px] text-gray-500 font-mono block mt-0.5">UID: XXXX XXXX {{ substr($req->aadhar_no, -4) }}</span>
                                 @endif
                             </td>
                             <td class="px-6 py-4">

@@ -105,7 +105,7 @@ class SoilSamplesExport implements FromQuery, WithHeadings, WithMapping, ShouldA
 
     public function map($sample): array
     {
-        return [
+        return array_map('sanitize_csv_cell', [
             $sample->sample_code,
             $sample->farmer?->name ?? '',
             $sample->farmer?->phone ?? '',
@@ -132,7 +132,7 @@ class SoilSamplesExport implements FromQuery, WithHeadings, WithMapping, ShouldA
             $sample->qr_code_path ?? $sample->qrCode?->code ?? '',
             $sample->recommendations ?? '',
             $sample->created_at->format('d/m/Y H:i'),
-        ];
+        ]);
     }
 
     public function styles(Worksheet $sheet)

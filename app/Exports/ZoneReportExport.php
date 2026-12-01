@@ -72,7 +72,7 @@ class ZoneReportExport implements FromCollection, WithHeadings, WithMapping, Sho
         $rate = $zone->samples_count > 0
             ? round(($zone->reported_count / $zone->samples_count) * 100, 1)
             : 0;
-        return [
+        return array_map('sanitize_csv_cell', [
             $zone->name,
             $zone->samples_count,
             $zone->samples_count - ($zone->self_samples_count ?? 0),
@@ -83,7 +83,7 @@ class ZoneReportExport implements FromCollection, WithHeadings, WithMapping, Sho
             $zone->reported_count,
             $zone->field_officials_count,
             $rate,
-        ];
+        ]);
     }
 
     public function registerEvents(): array

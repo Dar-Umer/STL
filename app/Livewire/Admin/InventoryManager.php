@@ -5,6 +5,7 @@ namespace App\Livewire\Admin;
 use App\Models\Lab;
 use App\Models\LabChemical;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -13,12 +14,14 @@ class InventoryManager extends Component
     use AuthorizesRequests, WithPagination;
 
     public $search = '';
+    #[Locked]
     public $labId = '';
     public $showAddForm = false;
     public $showStockForm = false;
     public $showHistory = false;
     public $historyChemical = null;
 
+    #[Locked]
     public $editId = null;
     public $name = '';
     public $sku = '';
@@ -26,12 +29,23 @@ class InventoryManager extends Component
     public $minimumStock = '';
     public $selectedLab = '';
 
+    #[Locked]
     public $stockChemicalId = '';
     public $stockQuantity = '';
     public $stockNotes = '';
 
+    private function authorizeChemicalAccess(LabChemical $c): void
+    {
+        $this->authorize('manage-inventory');
+        $user = auth()->user();
+        if (!$user->hasRole('Admin') && (!$user->lab_id || $c->lab_id !== $user->lab_id)) {
+            abort(403, 'Unauthorized access to another lab chemical.');
+        }
+    }
+
     public function mount()
     {
+        $this->authorize('manage-inventory');
         $user = auth()->user();
         if (!$user->hasRole('Admin')) {
             $this->labId = $user->lab_id;
@@ -65,6 +79,7 @@ class InventoryManager extends Component
     public function edit($id)
     {
         $c = LabChemical::findOrFail($id);
+        $this->authorizeChemicalAccess($c);
         $this->editId = $c->id;
         $this->name = $c->name;
         $this->sku = $c->sku;
@@ -76,9 +91,10 @@ class InventoryManager extends Component
 
     public function save()
     {
+        $this->authorize('manage-inventory');
         $this->validate([
             'name' => 'required|string|max:255',
-            'sku' => 'required|string|max:255|unique:lab_chemicals,sku,' . ($this->editId ?? ''),
+            'sku' => ['required', 'string', 'max:255', \Illuminate\Validation\Rule::unique('lab_chemicals', 'sku')->ignore($this->editId)],
             'unit' => 'required|string|max:50',
             'minimumStock' => 'nullable|numeric|min:0',
             'selectedLab' => auth()->user()->hasRole('Admin') ? 'required|exists:labs,id' : '',
@@ -86,6 +102,7 @@ class InventoryManager extends Component
 
         if ($this->editId) {
             $c = LabChemical::findOrFail($this->editId);
+            $this->authorizeChemicalAccess($c);
             $c->update([
                 'name' => $this->name,
                 'sku' => $this->sku,
@@ -112,12 +129,15 @@ class InventoryManager extends Component
     public function toggleActive($id)
     {
         $c = LabChemical::findOrFail($id);
+        $this->authorizeChemicalAccess($c);
         $c->update(['is_active' => !$c->is_active]);
     }
 
     public function openStockForm($chemicalId)
     {
-        $this->stockChemicalId = $chemicalId;
+        $c = LabChemical::findOrFail($chemicalId);
+        $this->authorizeChemicalAccess($c);
+        $this->stockChemicalId = $c->id;
         $this->stockQuantity = '';
         $this->stockNotes = '';
         $this->showStockForm = true;
@@ -125,19 +145,22 @@ class InventoryManager extends Component
 
     public function addStock()
     {
+        $this->authorize('manage-inventory');
         $this->validate([
             'stockQuantity' => 'required|numeric|min:0.01',
             'stockNotes' => 'nullable|string|max:500',
         ]);
 
         $chemical = LabChemical::findOrFail($this->stockChemicalId);
-        $before = $chemical->current_stock;
+        $this->authorizeChemicalAccess($chemical);
         $quantity = (float) $this->stockQuantity;
-        $after = $before + $quantity;
 
-        \DB::transaction(function () use ($chemical, $before, $after, $quantity) {
-            $chemical->increment('current_stock', $quantity);
-            $chemical->stockMovements()->create([
+        \DB::transaction(function () use ($chemical, $quantity) {
+            $locked = LabChemical::where('id', $chemical->id)->lockForUpdate()->firstOrFail();
+            $before = (float) $locked->current_stock;
+            $after = $before + $quantity;
+            $locked->increment('current_stock', $quantity);
+            $locked->stockMovements()->create([
                 'type' => 'in',
                 'quantity' => $quantity,
                 'balance_before' => $before,
@@ -153,7 +176,9 @@ class InventoryManager extends Component
 
     public function openHistory($chemicalId)
     {
-        $this->historyChemical = LabChemical::with('stockMovements.creator')->findOrFail($chemicalId);
+        $c = LabChemical::with('stockMovements.creator')->findOrFail($chemicalId);
+        $this->authorizeChemicalAccess($c);
+        $this->historyChemical = $c;
         $this->showHistory = true;
     }
 

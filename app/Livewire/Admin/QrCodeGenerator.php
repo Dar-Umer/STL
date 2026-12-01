@@ -5,6 +5,7 @@ namespace App\Livewire\Admin;
 use App\Models\Lab;
 use App\Models\QrCode;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -17,6 +18,7 @@ class QrCodeGenerator extends Component
     public $filter = '';
     public $selectedIds = [];
     public $selectAll = false;
+    #[Locked]
     public $labId = '';
     public $zoneId = '';
 
@@ -72,8 +74,10 @@ class QrCodeGenerator extends Component
                 $query->where('lab_id', $this->labId);
             }
         } elseif ($user->hasRole('Lab Manager')) {
-            if ($this->labId) {
-                $query->where('lab_id', $this->labId);
+            if ($user->lab_id) {
+                $query->where('lab_id', $user->lab_id);
+            } else {
+                $query->whereRaw('1 = 0');
             }
         } else {
             $query->where('created_by', $user->id);
@@ -84,11 +88,12 @@ class QrCodeGenerator extends Component
 
     public function printSelected()
     {
-        if (empty($this->selectedIds)) return;
+        $ids = array_values(array_unique(array_filter(array_map('intval', (array) $this->selectedIds))));
+        if (empty($ids)) return;
 
-        $ids = implode(',', $this->selectedIds);
+        $idsStr = implode(',', array_slice($ids, 0, 200));
         $routeName = auth()->user()->hasRole(['Admin', 'Lab Manager']) ? 'admin.qr-codes.print-selected' : 'field.qr-codes.print-selected';
-        return redirect()->route($routeName, ['ids' => $ids]);
+        return redirect()->route($routeName, ['ids' => $idsStr]);
     }
 
     public function deleteSelected()

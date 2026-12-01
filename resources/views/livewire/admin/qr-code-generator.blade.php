@@ -198,7 +198,7 @@
                             </div>
 
                             <div class="mt-3 w-full pt-2 border-t border-gray-100">
-                                <a href="{{ route(auth()->user()->hasRole('Admin') ? 'admin.qr-codes.print' : 'field.qr-codes.print', ['prefix' => $code->prefix] + (auth()->user()->hasRole('Admin') ? ['lab_id' => $code->lab_id] : [])) }}" target="_blank" class="w-full inline-flex items-center justify-center gap-1 py-1 px-2 rounded-lg text-xs font-semibold text-gray-600 bg-gray-50 hover:bg-emerald-50 hover:text-emerald-700 transition" title="Print all {{ $code->prefix }} codes">
+                                <a href="{{ route(auth()->user()->hasRole('Admin') ? 'admin.qr-codes.print' : 'field.qr-codes.print', ['prefix' => $code->prefix] + (auth()->user()->hasRole('Admin') ? ['lab_id' => $code->lab_id] : [])) }}" target="_blank" rel="noopener noreferrer" class="w-full inline-flex items-center justify-center gap-1 py-1 px-2 rounded-lg text-xs font-semibold text-gray-600 bg-gray-50 hover:bg-emerald-50 hover:text-emerald-700 transition" title="Print all {{ $code->prefix }} codes">
                                     <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
                                     Print Batch
                                 </a>

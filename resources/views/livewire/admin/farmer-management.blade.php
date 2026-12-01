@@ -236,7 +236,7 @@
                                             <span class="text-xs text-gray-500">S/o {{ $farmer->parentage }}</span>
                                         @endif
                                         @if($farmer->aadhar_no)
-                                            <span class="text-[11px] font-mono text-gray-400 block mt-0.5">UID: {{ substr($farmer->aadhar_no, 0, 4) . ' ' . substr($farmer->aadhar_no, 4, 4) . ' ' . substr($farmer->aadhar_no, 8) }}</span>
+                                            <span class="text-[11px] font-mono text-gray-400 block mt-0.5">UID: XXXX XXXX {{ substr($farmer->aadhar_no, -4) }}</span>
                                         @endif
                                     </div>
                                 </div>

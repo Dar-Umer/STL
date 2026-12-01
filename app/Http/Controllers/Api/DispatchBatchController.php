@@ -50,7 +50,7 @@ class DispatchBatchController extends Controller
         }
 
         if ($request->filled('search')) {
-            $s = trim($request->search);
+            $s = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], substr(trim((string) $request->search), 0, 100));
             $query->where(function ($q) use ($s) {
                 $q->where('batch_no', 'like', "%{$s}%")
                   ->orWhere('dispatch_no', 'like', "%{$s}%")
@@ -58,7 +58,8 @@ class DispatchBatchController extends Controller
             });
         }
 
-        $batches = $query->orderBy('id', 'desc')->paginate($request->input('per_page', 20));
+        $perPage = min(100, max(1, (int) $request->input('per_page', 20)));
+        $batches = $query->orderBy('id', 'desc')->paginate($perPage);
 
         $data = $batches->through(function ($b) {
             return [
@@ -100,8 +101,12 @@ class DispatchBatchController extends Controller
         ])->findOrFail($id);
 
         $user = $request->user();
-        if ($user && !$user->hasRole('Admin') && !$user->hasRole('Super Admin') && !$user->hasRole('Lab Manager') && !$user->hasRole('Lab Technician')) {
-            if ($user->zone_id && $batch->zone_id != $user->zone_id) {
+        if ($user && !$user->hasRole('Admin') && !$user->hasRole('Super Admin')) {
+            if ($user->hasRole(['Lab Manager', 'Lab Technician'])) {
+                if (!$user->lab_id || $batch->lab_id !== $user->lab_id) {
+                    return response()->json(['status' => 'error', 'message' => 'Unauthorized access to this lab batch.'], 403);
+                }
+            } elseif (!$user->zone_id || $batch->zone_id != $user->zone_id) {
                 return response()->json([
                     'status' => 'error',
                     'message' => 'Unauthorized. This dispatch batch belongs to another zone.',
@@ -177,8 +182,12 @@ class DispatchBatchController extends Controller
         ])->findOrFail($id);
 
         $user = auth()->user() ?? request()->user();
-        if ($user && !$user->hasRole('Admin') && !$user->hasRole('Super Admin') && !$user->hasRole('Lab Manager') && !$user->hasRole('Lab Technician')) {
-            if ($user->zone_id && $batch->zone_id != $user->zone_id) {
+        if ($user && !$user->hasRole('Admin') && !$user->hasRole('Super Admin')) {
+            if ($user->hasRole(['Lab Manager', 'Lab Technician'])) {
+                if (!$user->lab_id || $batch->lab_id !== $user->lab_id) {
+                    abort(403, 'Unauthorized. This dispatch batch belongs to another lab.');
+                }
+            } elseif (!$user->zone_id || $batch->zone_id != $user->zone_id) {
                 abort(403, 'Unauthorized. This dispatch batch belongs to another zone.');
             }
         }
@@ -222,10 +231,10 @@ class DispatchBatchController extends Controller
         $user = $request->user();
 
         if ($user && !$user->hasRole('Admin') && !$user->hasRole('Super Admin')) {
-            if ($user->zone_id && $batch->zone_id != $user->zone_id) {
+            if (!$user->zone_id || $batch->zone_id != $user->zone_id || $batch->created_by !== $user->id) {
                 return response()->json([
                     'status' => 'error',
-                    'message' => 'Unauthorized. You cannot cancel a batch belonging to another zone.',
+                    'message' => 'Unauthorized. You cannot cancel a batch belonging to another zone or user.',
                 ], 403);
             }
         }
@@ -257,51 +266,61 @@ class DispatchBatchController extends Controller
     public function receive(Request $request, $id)
     {
         $user = $request->user();
-        $batch = DispatchBatch::with('soilSamples')->findOrFail($id);
-
-        if ($batch->status === 'received') {
-            return response()->json([
-                'status' => 'error',
-                'message' => "Batch {$batch->batch_no} has already been received.",
-            ], 422);
+        if (!$user || !$user->hasRole(['Admin', 'Super Admin', 'Lab Manager', 'Lab Technician'])) {
+            return response()->json(['status' => 'error', 'message' => 'Unauthorized.'], 403);
         }
 
-        $samples = $batch->soilSamples()->where('status', 'collected')->get();
-        if ($samples->isEmpty()) {
-            return response()->json([
-                'status' => 'error',
-                'message' => "No eligible pending samples found in Batch {$batch->batch_no}.",
-            ], 422);
-        }
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($user, $id) {
+            $batch = DispatchBatch::with('soilSamples')->lockForUpdate()->findOrFail($id);
 
-        $now = now();
+            if (!$user->hasRole(['Admin', 'Super Admin']) && (!$user->lab_id || $batch->lab_id !== $user->lab_id)) {
+                return response()->json(['status' => 'error', 'message' => 'Unauthorized. Batch belongs to another lab.'], 403);
+            }
 
-        $evalBatch = \App\Services\LabEvaluationService::receiveSamplesIntoBatch(
-            $samples->pluck('id')->all(),
-            $user->lab_id ?? $batch->lab_id,
-            $user->id,
-            "API Receive Batch {$batch->batch_no}"
-        );
+            if ($batch->status === 'received') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => "Batch {$batch->batch_no} has already been received.",
+                ], 422);
+            }
 
-        $batch->update([
-            'status' => 'received',
-            'received_by' => $user->id,
-            'received_at' => $now,
-            'evaluation_batch_id' => $evalBatch->id,
-        ]);
+            $samples = $batch->soilSamples()->where('status', 'collected')->get();
+            if ($samples->isEmpty()) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => "No eligible pending samples found in Batch {$batch->batch_no}.",
+                ], 422);
+            }
 
-        return response()->json([
-            'status' => 'success',
-            'message' => "Batch {$batch->batch_no} ({$samples->count()} sample(s)) received successfully into laboratory with Lab Codes {$evalBatch->lab_number_from} to {$evalBatch->lab_number_to}.",
-            'data' => [
-                'batch_no' => $batch->batch_no,
+            $now = now();
+
+            $evalBatch = \App\Services\LabEvaluationService::receiveSamplesIntoBatch(
+                $samples->pluck('id')->all(),
+                $user->lab_id ?? $batch->lab_id,
+                $user->id,
+                "API Receive Batch {$batch->batch_no}"
+            );
+
+            $batch->update([
                 'status' => 'received',
-                'sample_count' => $samples->count(),
-                'evaluation_batch_code' => $evalBatch->batch_code,
-                'lab_number_from' => $evalBatch->lab_number_from,
-                'lab_number_to' => $evalBatch->lab_number_to,
-                'received_at' => $batch->received_at?->format('d M Y, h:i A'),
-            ]
-        ]);
+                'received_by' => $user->id,
+                'received_at' => $now,
+                'evaluation_batch_id' => $evalBatch->id,
+            ]);
+
+            return response()->json([
+                'status' => 'success',
+                'message' => "Batch {$batch->batch_no} ({$samples->count()} sample(s)) received successfully into laboratory with Lab Codes {$evalBatch->lab_number_from} to {$evalBatch->lab_number_to}.",
+                'data' => [
+                    'batch_no' => $batch->batch_no,
+                    'status' => 'received',
+                    'sample_count' => $samples->count(),
+                    'evaluation_batch_code' => $evalBatch->batch_code,
+                    'lab_number_from' => $evalBatch->lab_number_from,
+                    'lab_number_to' => $evalBatch->lab_number_to,
+                    'received_at' => $batch->received_at?->format('d M Y, h:i A'),
+                ],
+            ]);
+        });
     }
 }

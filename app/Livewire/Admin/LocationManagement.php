@@ -5,6 +5,7 @@ namespace App\Livewire\Admin;
 use App\Models\Location;
 use App\Imports\LocationsImport;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 use Maatwebsite\Excel\Facades\Excel;
@@ -13,6 +14,7 @@ class LocationManagement extends Component
 {
     use AuthorizesRequests, WithFileUploads;
 
+    #[Locked]
     public $locationId;
     public $name, $type = 'state', $parent_id, $code;
     public $parents = [];
@@ -21,6 +23,7 @@ class LocationManagement extends Component
     public $importFile;
     public $showFormModal = false;
     public $showImportModal = false;
+    #[Locked]
     public $deletingId = null;
     public $deletingName = '';
 
@@ -170,10 +173,12 @@ class LocationManagement extends Component
 
     public function import()
     {
+        abort_unless(auth()->user()?->hasRole('Admin'), 403);
         $this->validate([
             'importFile' => 'required|file|mimes:xlsx,xls,csv|max:5120',
         ]);
 
+        $path = null;
         try {
             $import = new LocationsImport();
             $path = $this->importFile->store('imports');
@@ -185,6 +190,10 @@ class LocationManagement extends Component
         } catch (\Exception $e) {
             logger()->error('Location import failed', ['error' => $e->getMessage()]);
             session()->flash('error', 'Import failed due to a server error. Check the logs for details.');
+        } finally {
+            if ($path && \Illuminate\Support\Facades\Storage::exists($path)) {
+                \Illuminate\Support\Facades\Storage::delete($path);
+            }
         }
     }
 }

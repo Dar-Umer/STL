@@ -14,7 +14,7 @@ class FarmerResource extends JsonResource
             'name' => $this->name,
             'phone' => $this->phone,
             'parentage' => $this->parentage,
-            'aadhar_no' => $this->aadhar_no,
+            'aadhar_no' => $this->aadhar_no ? 'XXXX-XXXX-' . substr($this->aadhar_no, -4) : null,
             'state' => $this->whenLoaded('state', fn() => new LocationResource($this->state)),
             'district' => $this->whenLoaded('district', fn() => new LocationResource($this->district)),
             'zone' => $this->whenLoaded('zone', fn() => new LocationResource($this->zone)),

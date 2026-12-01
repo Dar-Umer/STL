@@ -6,6 +6,7 @@ use App\Models\Location;
 use App\Models\Target;
 use App\Services\NotificationService;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -14,9 +15,15 @@ class ZoneTargetManager extends Component
     use AuthorizesRequests, WithPagination;
 
     public $showForm = false;
+    #[Locked]
     public $targetId;
     public $zone_id, $target_count, $start_date, $end_date;
     public $search = '';
+
+    public function mount()
+    {
+        $this->authorize('manage-targets');
+    }
 
     protected function rules()
     {

@@ -8,6 +8,8 @@ class DeviceToken extends Model
 {
     protected $fillable = ['user_id', 'token', 'platform'];
 
+    protected $hidden = ['token'];
+
     public function user()
     {
         return $this->belongsTo(User::class);

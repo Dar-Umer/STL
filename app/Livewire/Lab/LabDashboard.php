@@ -167,7 +167,7 @@ class LabDashboard extends Component
 
     public function markReceived($sampleId)
     {
-        $sample = SoilSample::findOrFail($sampleId);
+        $sample = (clone $this->labQuery())->where('status', 'collected')->findOrFail($sampleId);
         $oldStatus = $sample->status->value;
         $sample->update([
             'status' => 'received',

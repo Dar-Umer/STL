@@ -13,6 +13,10 @@ class Farmer extends Model
         'lab_id', 'state_id', 'district_id', 'zone_id', 'panchayat_id', 'village_id', 'created_by'
     ];
 
+    protected $hidden = [
+        'aadhar_no',
+    ];
+
     public function lab()
     {
         return $this->belongsTo(Lab::class);

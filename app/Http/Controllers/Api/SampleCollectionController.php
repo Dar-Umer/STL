@@ -113,10 +113,13 @@ class SampleCollectionController extends Controller
         $validator = Validator::make($request->all(), [
             'request_id' => 'nullable|exists:sample_requests,request_id',
             'farmer_id' => 'required|exists:farmers,id',
-            'plot_id' => 'required|exists:plots,id',
-            'qr_code' => 'required|string',
+            'plot_id' => [
+                'required',
+                \Illuminate\Validation\Rule::exists('plots', 'id')->where('farmer_id', $request->input('farmer_id')),
+            ],
+            'qr_code' => 'required|string|max:100',
             'lab_id' => 'required|exists:labs,id',
-            'collected_at' => 'required|date',
+            'collected_at' => 'required|date|before_or_equal:now',
         ]);
 
         if ($validator->fails()) {
@@ -124,6 +127,12 @@ class SampleCollectionController extends Controller
         }
 
         $data = $validator->validated();
+        if (!$user->hasRole('Admin')) {
+            if (!$user->lab_id) {
+                return response()->json(['message' => 'No lab assigned to your account.'], 403);
+            }
+            $data['lab_id'] = $user->lab_id;
+        }
 
         if (!empty($data['request_id'])) {
             $sampleRequest = SampleRequest::where('request_id', $data['request_id'])->first();
@@ -132,26 +141,12 @@ class SampleCollectionController extends Controller
             }
         }
 
-        $qr = QrCode::where('code', $data['qr_code'])->first();
-        if (!$qr || $qr->is_used) {
-            return response()->json(['message' => 'Invalid or already used QR code.'], 422);
-        }
-        if ($qr->lab_id != $data['lab_id']) {
-            return response()->json(['message' => 'QR code belongs to a different lab.'], 422);
-        }
-
         $farmer = Farmer::with('zone')->find($data['farmer_id']);
         if (!$farmer || !$farmer->zone_id) {
             return response()->json(['message' => 'Farmer has no zone assigned.'], 422);
         }
-
-        // Zone validation: QR code must belong to the farmer's zone
-        $isFarmerZoneMatch = ($qr->zone_id && $qr->zone_id == $farmer->zone_id) || ($qr->prefix === $farmer->zone?->code);
-        if (!$isFarmerZoneMatch) {
-            $qrZoneName = $qr->zone?->name ?? ('Zone ' . $qr->prefix);
-            return response()->json([
-                'message' => "This QR code ({$qr->code}) was generated for {$qrZoneName} and cannot be used in {$farmer->zone?->name}.",
-            ], 422);
+        if (!$user->hasRole('Admin') && $farmer->lab_id !== $data['lab_id']) {
+            return response()->json(['message' => 'Farmer belongs to a different lab.'], 403);
         }
 
         // Zone validation: Officer can only collect in their assigned zone if set
@@ -161,22 +156,39 @@ class SampleCollectionController extends Controller
             ], 422);
         }
 
-        $activeTarget = Target::active()->forZone($farmer->zone_id)->first();
-        if (!$activeTarget) {
-            return response()->json(['message' => 'No active target set for this zone.'], 422);
-        }
-        if ($activeTarget->isExceeded()) {
-            return response()->json(['message' => 'Collection limit reached for this zone.'], 422);
-        }
-
         try {
-            $sample = DB::transaction(function () use ($data, $farmer, $qr, $user) {
+            $sample = DB::transaction(function () use ($data, $farmer, $user) {
+                $qr = QrCode::where('code', $data['qr_code'])->lockForUpdate()->first();
+                if (!$qr || $qr->is_used) {
+                    throw new \RuntimeException('Invalid or already used QR code.');
+                }
+                if ($qr->lab_id != $data['lab_id']) {
+                    throw new \RuntimeException('QR code belongs to a different lab.');
+                }
+                $isFarmerZoneMatch = ($qr->zone_id && $qr->zone_id == $farmer->zone_id) || ($qr->prefix === $farmer->zone?->code);
+                if (!$isFarmerZoneMatch) {
+                    $qrZoneName = $qr->zone?->name ?? ('Zone ' . $qr->prefix);
+                    throw new \RuntimeException("This QR code ({$qr->code}) was generated for {$qrZoneName} and cannot be used in {$farmer->zone?->name}.");
+                }
+
+                $activeTarget = Target::active()->forZone($farmer->zone_id)->lockForUpdate()->first();
+                if (!$activeTarget) {
+                    throw new \RuntimeException('No active target set for this zone.');
+                }
+                if ($activeTarget->isExceeded()) {
+                    throw new \RuntimeException('Collection limit reached for this zone.');
+                }
+
                 $lab = Lab::where('id', $data['lab_id'])->lockForUpdate()->firstOrFail();
                 $zoneCode = $farmer->zone?->code ?? 'XX';
                 $count = SoilSample::where('lab_id', $data['lab_id'])
                     ->whereHas('farmer', fn($q) => $q->where('zone_id', $farmer->zone_id))
                     ->count() + 1;
                 $code = $lab->code . '-' . $zoneCode . '-' . str_pad($count, 4, '0', STR_PAD_LEFT);
+                while (SoilSample::where('sample_code', $code)->exists()) {
+                    $count++;
+                    $code = $lab->code . '-' . $zoneCode . '-' . str_pad($count, 4, '0', STR_PAD_LEFT);
+                }
 
                 $sample = SoilSample::create([
                     'farmer_id' => $data['farmer_id'],

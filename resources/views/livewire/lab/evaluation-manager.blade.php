@@ -378,7 +378,7 @@
                                         </button>
 
                                         {{-- Print Worksheet PDF for this sample --}}
-                                        <a href="{{ route('lab.evaluations.selected.pdf', ['ids' => $sample->id]) }}" target="_blank"
+                                        <a href="{{ route('lab.evaluations.selected.pdf', ['ids' => $sample->id]) }}" target="_blank" rel="noopener noreferrer"
                                            class="p-2 rounded-xl text-gray-500 hover:text-emerald-700 hover:bg-gray-100 transition"
                                            title="Reprint Worksheet (PDF)">
                                             <i class="fas fa-print"></i>
@@ -386,7 +386,7 @@
 
                                         {{-- Soil Report if reported --}}
                                         @if($sample->status->value === 'reported')
-                                            <a href="{{ route('field.samples.report', $sample->id) }}" target="_blank"
+                                            <a href="{{ route('field.samples.report', $sample->id) }}" target="_blank" rel="noopener noreferrer"
                                                class="p-2 rounded-xl text-blue-600 hover:text-blue-800 hover:bg-blue-50 transition"
                                                title="View Final Soil Report">
                                                 <i class="fas fa-file-pdf"></i>
@@ -473,7 +473,7 @@
                                 <td class="px-6 py-4 text-right whitespace-nowrap">
                                     <div class="inline-flex items-center gap-2">
                                         {{-- Reprint Worksheet --}}
-                                        <a href="{{ route('lab.evaluations.batch.pdf', $batch->id) }}" target="_blank"
+                                        <a href="{{ route('lab.evaluations.batch.pdf', $batch->id) }}" target="_blank" rel="noopener noreferrer"
                                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition active:scale-[0.97]">
                                             <i class="fas fa-file-pdf"></i>
                                             <span>Reprint Worksheet</span>

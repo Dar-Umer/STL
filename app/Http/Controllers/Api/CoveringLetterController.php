@@ -193,7 +193,7 @@ class CoveringLetterController extends Controller
             'subheader' => 'nullable|string|max:255',
             'addressed_to' => 'required|string|max:500',
             'subject' => 'required|string|max:500',
-            'body_text' => 'required|string',
+            'body_text' => 'required|string|max:10000',
             'hdo_title' => 'nullable|string|max:255',
             'officer_name' => 'nullable|string|max:255',
             'officer_designation' => 'nullable|string|max:255',
@@ -225,9 +225,10 @@ class CoveringLetterController extends Controller
             });
         }
 
+        $uniqueSampleIds = array_values(array_unique(array_map('intval', $validated['sample_ids'])));
         $samples = $samplesQuery->orderBy('collected_at', 'asc')->get();
 
-        if ($samples->count() !== count($validated['sample_ids'])) {
+        if ($samples->count() !== count($uniqueSampleIds)) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'One or more selected samples do not belong to your zone or are no longer in "Collected" status.',
@@ -238,52 +239,50 @@ class CoveringLetterController extends Controller
         $batch = null;
         if (!empty($validated['batch_id'])) {
             $batch = DispatchBatch::find($validated['batch_id']);
+            if ($batch && !$user->hasRole(['Admin', 'Super Admin', 'Lab Manager']) && (!$user->zone_id || $batch->zone_id != $user->zone_id)) {
+                return response()->json(['status' => 'error', 'message' => 'Unauthorized access to batch.'], 403);
+            }
         }
 
         if (!$batch) {
-            // Business rule: Once a sample has been added to a batch, it cannot be added to another batch
-            $alreadyBatched = SoilSample::whereIn('id', $validated['sample_ids'])
-                ->whereNotNull('dispatch_batch_id')
-                ->with('dispatchBatch')
-                ->get();
+            $batch = \Illuminate\Support\Facades\DB::transaction(function () use ($uniqueSampleIds, $targetZoneId, $samples, $validated, $dispatchNo, $date, $request) {
+                $lockedSamples = SoilSample::whereIn('id', $uniqueSampleIds)->lockForUpdate()->get();
+                $alreadyBatched = $lockedSamples->whereNotNull('dispatch_batch_id')->first();
+                if ($alreadyBatched) {
+                    $alreadyBatched->load('dispatchBatch');
+                    $bCode = $alreadyBatched->dispatchBatch?->batch_no ?? 'another batch';
+                    abort(422, "Sample {$alreadyBatched->sample_code} is already included in Batch {$bCode}.");
+                }
 
-            if ($alreadyBatched->isNotEmpty()) {
-                $first = $alreadyBatched->first();
-                $bCode = $first->dispatchBatch?->batch_no ?? 'another batch';
-                return response()->json([
-                    'status' => 'error',
-                    'message' => "Sample {$first->sample_code} is already included in Batch {$bCode}. Once a sample has been added to a batch, it cannot be added to another batch.",
-                ], 422);
-            }
+                $batchNo = DispatchBatch::generateNextBatchNo($targetZoneId);
+                $labId = $samples->first()->lab_id ?? $request->user()->zone?->lab_id ?? 1;
 
-            // Generate batch number like BTZ01
-            $batchNo = DispatchBatch::generateNextBatchNo($targetZoneId);
-            $labId = $samples->first()->lab_id ?? $request->user()->zone?->lab_id ?? 1;
+                $created = DispatchBatch::create([
+                    'batch_no' => $batchNo,
+                    'dispatch_no' => $dispatchNo,
+                    'date' => $date,
+                    'zone_id' => $targetZoneId,
+                    'lab_id' => $labId,
+                    'created_by' => $request->user()->id,
+                    'sample_count' => $samples->count(),
+                    'status' => 'dispatched',
+                    'header_title' => $validated['header_title'],
+                    'subheader' => $validated['subheader'] ?? 'Department of Horticulture, Government of Jammu & Kashmir',
+                    'addressed_to' => $validated['addressed_to'],
+                    'subject' => $validated['subject'],
+                    'body_text' => $validated['body_text'],
+                    'hdo_title' => $validated['hdo_title'] ?? 'Horticulture Development Officer',
+                    'officer_name' => !empty(trim($validated['officer_name'] ?? '')) ? $validated['officer_name'] : ($request->user()?->name ?? 'Field Official'),
+                    'officer_designation' => $validated['officer_designation'] ?? 'Field Official',
+                    'officer_phone' => $validated['officer_phone'] ?? auth()->user()->phone,
+                ]);
 
-            $batch = DispatchBatch::create([
-                'batch_no' => $batchNo,
-                'dispatch_no' => $dispatchNo,
-                'date' => $date,
-                'zone_id' => $targetZoneId,
-                'lab_id' => $labId,
-                'created_by' => $request->user()->id,
-                'sample_count' => $samples->count(),
-                'status' => 'dispatched',
-                'header_title' => $validated['header_title'],
-                'subheader' => $validated['subheader'] ?? 'Department of Horticulture, Government of Jammu & Kashmir',
-                'addressed_to' => $validated['addressed_to'],
-                'subject' => $validated['subject'],
-                'body_text' => $validated['body_text'],
-                'hdo_title' => $validated['hdo_title'] ?? 'Horticulture Development Officer',
-                'officer_name' => !empty(trim($validated['officer_name'] ?? '')) ? $validated['officer_name'] : ($request->user()?->name ?? 'Field Official'),
-                'officer_designation' => $validated['officer_designation'] ?? 'Field Official',
-                'officer_phone' => $validated['officer_phone'] ?? auth()->user()->phone,
-            ]);
+                SoilSample::whereIn('id', $samples->pluck('id'))->update([
+                    'dispatch_batch_id' => $created->id,
+                ]);
 
-            // Assign samples to this batch
-            SoilSample::whereIn('id', $samples->pluck('id'))->update([
-                'dispatch_batch_id' => $batch->id,
-            ]);
+                return $created;
+            });
         }
 
         $pdf = Pdf::loadView('pdf.covering-letter', [

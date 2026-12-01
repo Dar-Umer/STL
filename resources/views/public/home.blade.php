@@ -735,7 +735,7 @@
                             if (empty($footerLinks)) {
                                 $footerLinks = [
                                     ['label' => 'Soil Health Card Scheme', 'url' => 'https://soilhealth.dac.gov.in/'],
-                                    ['label' => 'Horticulture Department J&K', 'url' => 'http://horticulture.jk.gov.in/'],
+                                    ['label' => 'Horticulture Department J&K', 'url' => 'https://horticulture.jk.gov.in/'],
                                     ['label' => 'Request Soil Testing', 'url' => route('public.sample-request')],
                                     ['label' => 'Track Soil Report', 'url' => route('public.track')],
                                     ['label' => 'Accessibility Options', 'url' => route('accessibility')],
@@ -766,7 +766,7 @@
                     <span><i class="fas fa-leaf" style="color:var(--green-400);"></i> Soil Health Card Scheme</span>
                     <span><i class="fas fa-dharmachakra" style="color:var(--amber);"></i> Ministry of Agriculture</span>
                 </div>
-                {!! setting('front.footer_copyright', '&copy; ' . date('Y') . ' ' . setting('app_name', 'Soil Lab') . ' &mdash; Government of Jammu & Kashmir (UT)') !!}
+                {{ setting('front.footer_copyright', '© ' . date('Y') . ' ' . setting('app_name', 'Soil Lab') . ' — Government of Jammu & Kashmir (UT)') }}
                 @if($v = setting('app_version', ''))
                     &nbsp;|&nbsp; Version {{ $v }}
                 @endif
@@ -774,7 +774,7 @@
                     {{ setting('front.footer_disclaimer', 'This site is for information purposes only. Content is owned and maintained by the Horticulture Department, Pulwama District, J&K (UT).') }}
                 </div>
                 <div style="margin-top:6px;">
-                    <span style="opacity:.4;font-size:.6rem;">{!! setting('front.footer_credit_text', 'Designed and Developed by <a href="https://theumer.store" target="_blank" rel="noopener" style="color:rgba(255,255,255,.5);text-decoration:underline;">Umer Bashir</a>') !!}</span>
+                    <span style="opacity:.4;font-size:.6rem;">{{ strip_tags((string) setting('front.footer_credit_text', 'Designed and Developed by Umer Bashir')) }}</span>
                 </div>
             </div>
         </div>
@@ -834,11 +834,12 @@
         if (notices.length) {
             (function() {
                 var track = document.getElementById('annTrack');
-                var html = '';
+                track.textContent = '';
                 for (var j = 0; j < notices.length; j++) {
-                    html += '<span>' + notices[j] + '</span>';
+                    var span = document.createElement('span');
+                    span.textContent = String(notices[j]);
+                    track.appendChild(span);
                 }
-                track.innerHTML = html;
                 var spans = track.children;
                 if (spans.length < 2) return;
                 var pos = 0, speed = 0.6;

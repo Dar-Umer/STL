@@ -112,7 +112,12 @@ class SampleQueue extends Component
      */
     public function receiveDispatchBatch(int $batchId)
     {
+        $user = auth()->user();
         $batch = DispatchBatch::with('soilSamples')->findOrFail($batchId);
+
+        if (!$user->hasRole('Admin') && (!$user->lab_id || ($batch->lab_id && $batch->lab_id !== $user->lab_id))) {
+            abort(403, 'Unauthorized: dispatch batch belongs to another laboratory.');
+        }
 
         if ($batch->status === 'received') {
             session()->flash('warning', "Batch {$batch->batch_no} has already been received.");

@@ -29,9 +29,11 @@ class SampleRequestForm extends Component
     public $error = '';
 
     public $honeypot = '';
+    #[\Livewire\Attributes\Locked]
     public $mountedAt;
 
     public $recaptchaToken = '';
+    #[\Livewire\Attributes\Locked]
     public $recaptchaEnabled = true;
 
     public function mount()
@@ -172,13 +174,14 @@ class SampleRequestForm extends Component
             return;
         }
 
-        // ---- Rate limit: 3 per hour per IP ----
+        // ---- Rate limit: 3 per hour per IP (hit on every attempt to prevent enumeration) ----
         $rateKey = 'sample-request|' . request()->ip();
         if (RateLimiter::tooManyAttempts($rateKey, 3)) {
             $seconds = RateLimiter::availableIn($rateKey);
             $this->error = 'Too many requests. Please try again in ' . ceil($seconds / 60) . ' minute(s).';
             return;
         }
+        RateLimiter::hit($rateKey, 3600);
 
         // ---- Input sanitization ----
         $this->farmerName = $this->sanitizeInput($this->farmerName);
@@ -196,7 +199,7 @@ class SampleRequestForm extends Component
         $this->validate();
 
         // ---- reCAPTCHA Verification ----
-        if ($this->recaptchaEnabled) {
+        if ((bool) setting('recaptcha_enabled', true)) {
             if (empty($this->recaptchaToken)) {
                 $this->addError('recaptchaToken', 'Please complete the reCAPTCHA verification.');
                 return;
@@ -217,6 +220,8 @@ class SampleRequestForm extends Component
                 }
             } catch (\Exception $e) {
                 report($e);
+                $this->addError('recaptchaToken', 'Unable to verify reCAPTCHA right now. Please try again.');
+                return;
             }
         }
 

@@ -14,7 +14,9 @@ class SampleTestingForm extends Component
 {
     use AuthorizesRequests;
 
+    #[\Livewire\Attributes\Locked]
     public $sample;
+    #[\Livewire\Attributes\Locked]
     public $parameters;
     public $values = [];
     public $ratings = [];
@@ -26,8 +28,11 @@ class SampleTestingForm extends Component
         $user = auth()->user();
         $this->sample = SoilSample::with(['farmer', 'plot'])->findOrFail($sampleId);
 
-        if (!$user->hasRole('Admin') && $this->sample->lab_id !== $user->lab_id) {
+        if (!$user->hasRole('Admin') && (!$user->lab_id || $this->sample->lab_id !== $user->lab_id)) {
             abort(403);
+        }
+        if ($this->sample->status->value === 'collected') {
+            abort(403, 'Sample must be received into the laboratory before testing.');
         }
         try {
             $this->parameters = SoilTestParameter::where('is_active', true)
@@ -68,11 +73,18 @@ class SampleTestingForm extends Component
 
     public function generateRecommendations()
     {
+        $user = auth()->user();
+        if (!$user->hasRole('Admin') && (!$user->lab_id || $this->sample->lab_id !== $user->lab_id)) {
+            abort(403);
+        }
         foreach ($this->parameters as $param) {
-            if ($this->values[$param->id] !== null && $this->values[$param->id] !== '') {
+            $val = $this->values[$param->id] ?? null;
+            if ($val !== null && $val !== '' && is_numeric($val)) {
+                $serverRating = $param->calculateRating((float) $val);
+                $this->ratings[$param->id] = $serverRating;
                 SoilSampleResult::updateOrCreate(
                     ['soil_sample_id' => $this->sample->id, 'parameter_id' => $param->id],
-                    ['value' => $this->values[$param->id], 'rating' => $this->ratings[$param->id] ?? null]
+                    ['value' => (float) $val, 'rating' => $serverRating]
                 );
             }
         }
@@ -89,11 +101,25 @@ class SampleTestingForm extends Component
 
     public function save()
     {
+        $user = auth()->user();
+        if (!$user->hasRole('Admin') && (!$user->lab_id || $this->sample->lab_id !== $user->lab_id)) {
+            abort(403);
+        }
+        if ($this->sample->status->value === 'collected') {
+            abort(403, 'Sample must be received before reporting.');
+        }
+        $this->validate([
+            'recommendations' => 'nullable|string|max:5000',
+        ]);
+
         foreach ($this->parameters as $param) {
-            if ($this->values[$param->id] !== null && $this->values[$param->id] !== '') {
+            $val = $this->values[$param->id] ?? null;
+            if ($val !== null && $val !== '' && is_numeric($val)) {
+                $serverRating = $param->calculateRating((float) $val);
+                $this->ratings[$param->id] = $serverRating;
                 SoilSampleResult::updateOrCreate(
                     ['soil_sample_id' => $this->sample->id, 'parameter_id' => $param->id],
-                    ['value' => $this->values[$param->id], 'rating' => $this->ratings[$param->id] ?? null]
+                    ['value' => (float) $val, 'rating' => $serverRating]
                 );
             }
         }

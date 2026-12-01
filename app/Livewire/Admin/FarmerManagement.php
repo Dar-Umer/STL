@@ -6,6 +6,7 @@ use App\Models\Farmer;
 use App\Models\Lab;
 use App\Models\Location;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -13,6 +14,7 @@ class FarmerManagement extends Component
 {
     use AuthorizesRequests, WithPagination;
 
+    #[Locked]
     public $farmerId;
     public $name, $parentage, $phone, $aadhar_no, $lab_id;
     public $state_id, $district_id, $zone_id, $panchayat_id, $village_id;

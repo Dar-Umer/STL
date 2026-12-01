@@ -2,7 +2,7 @@
     <script>
     document.addEventListener('livewire:initialized', () => {
         Livewire.on('openPdf', ({ url }) => {
-            window.open(url, '_blank');
+            window.open(url, '_blank', 'noopener,noreferrer');
         });
     });
     </script>
@@ -29,7 +29,7 @@
             </div>
         </div>
         <div class="flex items-center gap-2">
-            <a href="{{ route('lab.evaluations.selected.pdf', ['ids' => $sample->id]) }}" target="_blank"
+            <a href="{{ route('lab.evaluations.selected.pdf', ['ids' => $sample->id]) }}" target="_blank" rel="noopener noreferrer"
                class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl shadow-xs transition active:scale-[0.98]">
                 <i class="fas fa-print"></i>
                 <span>Bench Worksheet</span>

@@ -62,7 +62,7 @@ class FieldOfficialReportExport implements FromCollection, WithHeadings, WithMap
 
     public function map($user): array
     {
-        return [
+        return array_map('sanitize_csv_cell', [
             $user->name,
             $user->email,
             $user->phone ?? '',
@@ -73,7 +73,7 @@ class FieldOfficialReportExport implements FromCollection, WithHeadings, WithMap
             $user->testing_count,
             $user->reported_count,
             $user->last_collection ? \Carbon\Carbon::parse($user->last_collection)->format('d/m/Y') : '',
-        ];
+        ]);
     }
 
     public function registerEvents(): array

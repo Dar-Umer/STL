@@ -10,7 +10,9 @@ class CheckMaintenanceMode
 {
     protected array $except = [
         'login',
+        'logout',
         'api/auth/login',
+        'api/auth/logout',
         'api/front-page',
     ];
 
@@ -23,7 +25,7 @@ class CheckMaintenanceMode
                 }
             }
 
-            $user = $request->user();
+            $user = $request->user('sanctum') ?? $request->user();
 
             if (!$user || !$user->hasRole('Admin')) {
                 if ($request->expectsJson() || $request->is('api/*')) {

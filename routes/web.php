@@ -38,11 +38,20 @@ use Illuminate\Support\Facades\Route;
 
 // Language switcher
 Route::get('/lang/{locale}', function ($locale) {
-    if (in_array($locale, ['en', 'hi', 'ur'])) {
+    if (in_array($locale, ['en', 'hi', 'ur'], true)) {
         session(['locale' => $locale]);
         app()->setLocale($locale);
     }
-    return redirect(url()->previous() ?: route('home'));
+
+    $previous = url()->previous();
+    $previousHost = $previous ? parse_url($previous, PHP_URL_HOST) : null;
+    $appHost = request()->getHost();
+
+    if ($previous && ($previousHost === null || strcasecmp($previousHost, $appHost) === 0)) {
+        return redirect($previous);
+    }
+
+    return redirect()->route('home');
 })->name('lang.switch');
 
 // Accessibility page
@@ -157,4 +166,6 @@ Route::middleware(['auth'])->group(function () {
 });
 
 // Public report download (for QR codes on printed reports)
-Route::get('/report/{token}', [SampleDocumentController::class, 'report'])->name('public.report');
+Route::get('/report/{token}', [SampleDocumentController::class, 'report'])
+    ->middleware('throttle:20,1')
+    ->name('public.report');

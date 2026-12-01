@@ -7,6 +7,7 @@ use Livewire\Component;
 
 class SampleDetail extends Component
 {
+    #[\Livewire\Attributes\Locked]
     public $sample;
 
     public function mount($sampleId)
@@ -33,20 +34,23 @@ class SampleDetail extends Component
             'qrCode',
         ])->findOrFail($sampleId);
 
+        if ($user->hasRole('Admin')) {
+            return;
+        }
         if ($user->hasRole('Farmer')) {
             $farmer = $user->farmer;
             if (!$farmer || $this->sample->farmer_id !== $farmer->id) {
                 abort(403);
             }
+            return;
         }
-
-        if ($user->hasRole('Lab Manager') && $this->sample->lab_id !== $user->lab_id) {
-            abort(403);
+        if ($user->hasRole(['Lab Manager', 'Lab Technician', 'Field Official'])) {
+            if (!$user->lab_id || $this->sample->lab_id !== $user->lab_id) {
+                abort(403);
+            }
+            return;
         }
-
-        if ($user->hasRole('Field Official') && $this->sample->lab_id !== $user->lab_id) {
-            abort(403);
-        }
+        abort(403);
     }
 
     public function render()

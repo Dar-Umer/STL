@@ -16,6 +16,10 @@ class SoilSample extends Model
         'evaluation_remarks', 'lab_id'
     ];
 
+    protected $hidden = [
+        'report_token',
+    ];
+
     protected static function boot()
     {
         parent::boot();
@@ -113,19 +117,33 @@ class SoilSample extends Model
 
     public function consumeChemicals(): void
     {
+        // Idempotency guard: do not deduct chemical stock multiple times for the same sample
+        $alreadyConsumed = ChemicalStockMovement::where('reference_type', SoilSample::class)
+            ->where('reference_id', $this->id)
+            ->where('type', 'out')
+            ->exists();
+        if ($alreadyConsumed) {
+            return;
+        }
+
         $this->load('results.parameter.consumptionRules.labChemical');
 
-        foreach ($this->results as $result) {
-            foreach ($result->parameter->consumptionRules as $rule) {
-                $chemical = $rule->labChemical;
-                if (!$chemical || !$chemical->is_active) continue;
+        \DB::transaction(function () {
+            foreach ($this->results as $result) {
+                foreach ($result->parameter->consumptionRules as $rule) {
+                    $chemicalRef = $rule->labChemical;
+                    if (!$chemicalRef || !$chemicalRef->is_active) continue;
 
-                $before = $chemical->current_stock;
-                $consumed = $rule->consumption_per_test;
-                $after = $before - $consumed;
+                    $chemical = LabChemical::where('id', $chemicalRef->id)->lockForUpdate()->first();
+                    if (!$chemical || !$chemical->is_active) continue;
 
-                \DB::transaction(function () use ($chemical, $before, $after, $consumed, $rule) {
-                    $chemical->decrement('current_stock', $consumed);
+                    $before = (float) $chemical->current_stock;
+                    $consumed = min($before, (float) $rule->consumption_per_test);
+                    $after = max(0, $before - $consumed);
+
+                    if ($consumed > 0) {
+                        $chemical->decrement('current_stock', $consumed);
+                    }
                     $chemical->stockMovements()->create([
                         'type' => 'out',
                         'quantity' => $consumed,
@@ -136,8 +154,8 @@ class SoilSample extends Model
                         'notes' => "Consumed for {$this->sample_code} — {$rule->parameter->name}",
                         'created_by' => $this->analyzed_by ?? auth()->id(),
                     ]);
-                });
+                }
             }
-        }
+        });
     }
 }

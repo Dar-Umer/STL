@@ -8,6 +8,7 @@ use App\Models\Location;
 use App\Models\SoilSample;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Validation\Rule;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithPagination;
 use Spatie\Permission\Models\Role;
@@ -17,18 +18,31 @@ class UserManagement extends Component
     use AuthorizesRequests, WithPagination;
 
     public $showForm = false;
+    #[Locked]
     public $userId;
     public $name, $email, $password, $phone, $is_active = true, $lab_id, $zone_id, $role;
     public $search = '';
 
+    private function authorizeManagerOrAdmin(): \App\Models\User
+    {
+        $user = auth()->user();
+        abort_unless($user && $user->hasAnyRole(['Admin', 'Lab Manager']), 403);
+        return $user;
+    }
+
+    public function mount()
+    {
+        $this->authorizeManagerOrAdmin();
+    }
+
     protected function rules()
     {
         $currentUser = auth()->user();
-        $isLabManager = $currentUser && $currentUser->hasRole('Lab Manager');
+        $isLabManager = $currentUser && !$currentUser->hasRole('Admin');
 
         $rules = [
             'name' => 'required|string|min:3|max:255',
-            'email' => 'required|email|max:255|unique:users,email,' . $this->userId,
+            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($this->userId)],
             'phone' => 'nullable|string|max:20',
             'is_active' => 'boolean',
             'lab_id' => 'nullable|exists:labs,id',
@@ -39,9 +53,9 @@ class UserManagement extends Component
         ];
 
         if (!$this->userId) {
-            $rules['password'] = 'required|string|min:6';
+            $rules['password'] = 'required|string|min:8';
         } elseif ($this->password) {
-            $rules['password'] = 'min:6';
+            $rules['password'] = 'min:8';
         }
 
         return $rules;
@@ -49,8 +63,8 @@ class UserManagement extends Component
 
     public function render()
     {
-        $currentUser = auth()->user();
-        $isLabManager = $currentUser->hasRole('Lab Manager');
+        $currentUser = $this->authorizeManagerOrAdmin();
+        $isLabManager = !$currentUser->hasRole('Admin');
 
         $query = User::with('roles', 'lab', 'zone')
             ->where(function ($q) {

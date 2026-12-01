@@ -14,6 +14,8 @@ use App\Models\SampleRequest;
 use App\Models\Target;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class SampleCollection extends Component
@@ -22,21 +24,56 @@ class SampleCollection extends Component
 
     public $step = 1;
     public $search = '';
+    #[Locked]
     public $selectedFarmerId;
     public $newFarmerName, $newFarmerPhone, $newFarmerParentage, $newFarmerAadhar, $newFarmerStateId, $newFarmerDistrictId, $newFarmerZoneId, $newFarmerPanchayatId, $newFarmerVillageId;
     public $showFarmerForm = false;
+    #[Locked]
     public $editingFarmerId;
+    #[Locked]
     public $selectedPlotId;
     public $newPlotName, $newPlotKhasra, $newPlotArea, $newPlotSoilTypeId, $newPlotCropId, $newPlotAge;
     public $showPlotForm = false;
+    #[Locked]
     public $editingPlotId;
     public $qr_code;
     public $collected_at;
     public $sample_code;
     public $qrValid;
     public $qrError;
+    #[Locked]
     public $labId;
+    #[Locked]
     public $requestId;
+
+    private function effectiveLabId(): ?int
+    {
+        $user = auth()->user();
+        return $user && $user->hasRole('Admin') ? ($this->labId ? (int) $this->labId : null) : $user?->lab_id;
+    }
+
+    private function findScopedFarmer($id): Farmer
+    {
+        $user = auth()->user();
+        $q = Farmer::query();
+        if (!$user->hasRole('Admin')) {
+            if (!$user->lab_id) {
+                abort(403);
+            }
+            $q->where('lab_id', $user->lab_id);
+        }
+        return $q->findOrFail($id);
+    }
+
+    private function findScopedPlot($id): Plot
+    {
+        $plot = Plot::with('farmer')->findOrFail($id);
+        $user = auth()->user();
+        if (!$user->hasRole('Admin') && (!$user->lab_id || $plot->farmer?->lab_id !== $user->lab_id)) {
+            abort(403);
+        }
+        return $plot;
+    }
 
     public function mount()
     {
@@ -199,7 +236,8 @@ class SampleCollection extends Component
 
     public function selectFarmer($id)
     {
-        $this->selectedFarmerId = $id;
+        $farmer = $this->findScopedFarmer($id);
+        $this->selectedFarmerId = $farmer->id;
         $this->selectedPlotId = null;
         $this->showFarmerForm = false;
         $this->editingFarmerId = null;
@@ -207,7 +245,7 @@ class SampleCollection extends Component
 
     public function editFarmer($id)
     {
-        $farmer = Farmer::findOrFail($id);
+        $farmer = $this->findScopedFarmer($id);
         $this->newFarmerName = $farmer->name;
         $this->newFarmerPhone = $farmer->phone;
         $this->newFarmerParentage = $farmer->parentage;
@@ -217,27 +255,28 @@ class SampleCollection extends Component
         $this->newFarmerZoneId = $farmer->zone_id;
         $this->newFarmerPanchayatId = $farmer->panchayat_id;
         $this->newFarmerVillageId = $farmer->village_id;
-        $this->editingFarmerId = $id;
+        $this->editingFarmerId = $farmer->id;
         $this->showFarmerForm = true;
         $this->search = '';
     }
 
     public function saveFarmer()
     {
-        if (!$this->labId) {
+        $labId = $this->effectiveLabId();
+        if (!$labId) {
             session()->flash('error', 'Please select a lab first.');
             return;
         }
 
         $this->validate([
-            'newFarmerName' => 'required|min:2',
-            'newFarmerPhone' => 'required|digits:10',
-            'newFarmerParentage' => 'nullable',
+            'newFarmerName' => 'required|string|min:2|max:255',
+            'newFarmerPhone' => ['required', 'digits:10', 'regex:/^[6-9]\d{9}$/'],
+            'newFarmerParentage' => 'nullable|string|max:255',
             'newFarmerAadhar' => [
                 'required',
                 'digits:12',
                 'regex:/^[0-9]{12}$/',
-                'unique:farmers,aadhar_no,' . ($this->editingFarmerId ?? 'NULL') . ',id',
+                Rule::unique('farmers', 'aadhar_no')->ignore($this->editingFarmerId),
             ],
             'newFarmerStateId' => 'required|exists:locations,id',
             'newFarmerDistrictId' => 'required|exists:locations,id',
@@ -265,10 +304,10 @@ class SampleCollection extends Component
         ];
 
         if ($this->editingFarmerId) {
-            $farmer = Farmer::findOrFail($this->editingFarmerId);
+            $farmer = $this->findScopedFarmer($this->editingFarmerId);
             $farmer->update($data);
         } else {
-            $data['lab_id'] = $this->labId;
+            $data['lab_id'] = $this->effectiveLabId();
             $data['created_by'] = auth()->id();
             $farmer = Farmer::create($data);
         }
@@ -280,30 +319,34 @@ class SampleCollection extends Component
 
     public function selectPlot($id)
     {
-        $this->selectedPlotId = $id;
+        $plot = $this->findScopedPlot($id);
+        if ($this->selectedFarmerId && $plot->farmer_id !== (int) $this->selectedFarmerId) {
+            abort(403);
+        }
+        $this->selectedPlotId = $plot->id;
         $this->showPlotForm = false;
         $this->editingPlotId = null;
     }
 
     public function editPlot($id)
     {
-        $plot = Plot::findOrFail($id);
+        $plot = $this->findScopedPlot($id);
         $this->newPlotName = $plot->plot_name;
         $this->newPlotKhasra = $plot->khasra_no;
         $this->newPlotArea = $plot->area_kanals;
         $this->newPlotSoilTypeId = $plot->soil_type_id;
         $this->newPlotCropId = $plot->crop_id;
         $this->newPlotAge = $plot->age_of_plants;
-        $this->editingPlotId = $id;
+        $this->editingPlotId = $plot->id;
         $this->showPlotForm = true;
     }
 
     public function savePlot()
     {
         $this->validate([
-            'newPlotName' => 'required|min:2',
-            'newPlotKhasra' => 'nullable',
-            'newPlotArea' => 'nullable|numeric',
+            'newPlotName' => 'required|string|min:2|max:255',
+            'newPlotKhasra' => 'nullable|string|max:255',
+            'newPlotArea' => 'nullable|numeric|min:0',
             'newPlotSoilTypeId' => 'nullable|exists:soil_types,id',
             'newPlotCropId' => 'nullable|exists:crops,id',
             'newPlotAge' => 'nullable|numeric|min:0',
@@ -319,16 +362,16 @@ class SampleCollection extends Component
         ];
 
         if ($this->editingPlotId) {
-            $plot = Plot::findOrFail($this->editingPlotId);
+            $plot = $this->findScopedPlot($this->editingPlotId);
             $plot->update($data);
         } else {
-            $farmer = Farmer::find($this->selectedFarmerId);
-            $data['farmer_id'] = $this->selectedFarmerId;
-            $data['state_id'] = $farmer?->state_id;
-            $data['district_id'] = $farmer?->district_id;
-            $data['zone_id'] = $farmer?->zone_id;
-            $data['panchayat_id'] = $farmer?->panchayat_id;
-            $data['village_id'] = $farmer?->village_id;
+            $farmer = $this->findScopedFarmer($this->selectedFarmerId);
+            $data['farmer_id'] = $farmer->id;
+            $data['state_id'] = $farmer->state_id;
+            $data['district_id'] = $farmer->district_id;
+            $data['zone_id'] = $farmer->zone_id;
+            $data['panchayat_id'] = $farmer->panchayat_id;
+            $data['village_id'] = $farmer->village_id;
             $plot = Plot::create($data);
         }
 
@@ -395,7 +438,8 @@ class SampleCollection extends Component
 
     public function save()
     {
-        if (!$this->labId) {
+        $labId = $this->effectiveLabId();
+        if (!$labId) {
             session()->flash('error', 'Please select a lab.');
             return;
         }
@@ -405,62 +449,76 @@ class SampleCollection extends Component
         }
 
         $this->validate([
-            'qr_code' => 'required',
-            'collected_at' => 'required|date',
+            'qr_code' => 'required|string|max:100',
+            'collected_at' => 'required|date|before_or_equal:now',
         ]);
 
-        $qr = QrCode::where('code', $this->qr_code)->first();
-        if (!$qr || $qr->is_used) {
-            session()->flash('error', 'Invalid or already used QR code.');
+        $farmer = $this->findScopedFarmer($this->selectedFarmerId);
+        $plot = $this->findScopedPlot($this->selectedPlotId);
+        if ($plot->farmer_id !== $farmer->id) {
+            session()->flash('error', 'Selected plot does not belong to the selected farmer.');
             return;
         }
 
-        $farmer = Farmer::find($this->selectedFarmerId);
-        if ($farmer) {
-            if (!$farmer->zone_id) {
-                session()->flash('error', 'Farmer has no zone assigned. Cannot determine target.');
-                return;
-            }
-            $activeTarget = Target::active()->forZone($farmer->zone_id)->first();
-            if (!$activeTarget) {
-                session()->flash('error', 'No active target set for this zone period. Contact your administrator.');
-                return;
-            }
-            if ($activeTarget->isExceeded()) {
-                session()->flash('error', 'Collection limit reached for this zone. Target of ' . $activeTarget->target_count . ' samples has been met (' . $activeTarget->collectedCount() . ' collected).');
-                return;
-            }
+        if (!$farmer->zone_id) {
+            session()->flash('error', 'Farmer has no zone assigned. Cannot determine target.');
+            return;
         }
 
-        $sampleCode = DB::transaction(function () use ($farmer, $qr) {
-            $lab = Lab::where('id', $this->labId)->lockForUpdate()->firstOrFail();
-            $zoneCode = $farmer->zone?->code ?? 'XX';
-            $count = SoilSample::where('lab_id', $this->labId)
-                ->whereHas('farmer', fn($q) => $q->where('zone_id', $farmer->zone_id))
-                ->count() + 1;
-            $code = $lab->code . '-' . $zoneCode . '-' . str_pad($count, 4, '0', STR_PAD_LEFT);
+        try {
+            $sampleCode = DB::transaction(function () use ($farmer, $labId) {
+                $qr = QrCode::where('code', $this->qr_code)->lockForUpdate()->first();
+                if (!$qr || $qr->is_used) {
+                    throw new \RuntimeException('Invalid or already used QR code.');
+                }
+                if ($qr->lab_id != $labId) {
+                    throw new \RuntimeException('QR code belongs to a different lab.');
+                }
 
-            $sample = SoilSample::create([
-                'farmer_id' => $this->selectedFarmerId,
-                'plot_id' => $this->selectedPlotId,
-                'sample_code' => $code,
-                'source' => 'field',
-                'collected_by' => auth()->id(),
-                'collected_at' => $this->collected_at,
-                'status' => 'collected',
-                'lab_id' => $this->labId,
-                'qr_code_path' => $this->qr_code,
-            ]);
+                $activeTarget = Target::active()->forZone($farmer->zone_id)->lockForUpdate()->first();
+                if (!$activeTarget) {
+                    throw new \RuntimeException('No active target set for this zone period. Contact your administrator.');
+                }
+                if ($activeTarget->isExceeded()) {
+                    throw new \RuntimeException('Collection limit reached for this zone.');
+                }
 
-            $qr->update([
-                'is_used' => true,
-                'used_by' => auth()->id(),
-                'used_at' => now(),
-                'soil_sample_id' => $sample->id,
-            ]);
+                $lab = Lab::where('id', $labId)->lockForUpdate()->firstOrFail();
+                $zoneCode = $farmer->zone?->code ?? 'XX';
+                $count = SoilSample::where('lab_id', $labId)
+                    ->whereHas('farmer', fn($q) => $q->where('zone_id', $farmer->zone_id))
+                    ->count() + 1;
+                $code = $lab->code . '-' . $zoneCode . '-' . str_pad($count, 4, '0', STR_PAD_LEFT);
+                while (SoilSample::where('sample_code', $code)->exists()) {
+                    $count++;
+                    $code = $lab->code . '-' . $zoneCode . '-' . str_pad($count, 4, '0', STR_PAD_LEFT);
+                }
 
-            return $sample;
-        });
+                $sample = SoilSample::create([
+                    'farmer_id' => $farmer->id,
+                    'plot_id' => $this->selectedPlotId,
+                    'sample_code' => $code,
+                    'source' => 'field',
+                    'collected_by' => auth()->id(),
+                    'collected_at' => $this->collected_at,
+                    'status' => 'collected',
+                    'lab_id' => $labId,
+                    'qr_code_path' => $this->qr_code,
+                ]);
+
+                $qr->update([
+                    'is_used' => true,
+                    'used_by' => auth()->id(),
+                    'used_at' => now(),
+                    'soil_sample_id' => $sample->id,
+                ]);
+
+                return $sample;
+            });
+        } catch (\RuntimeException $e) {
+            session()->flash('error', $e->getMessage());
+            return;
+        }
 
         if ($this->requestId) {
             $sampleRequest = SampleRequest::where('request_id', $this->requestId)

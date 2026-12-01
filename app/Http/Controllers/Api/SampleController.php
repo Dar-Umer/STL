@@ -69,7 +69,8 @@ class SampleController extends Controller
 
     public function show(Request $request, SoilSample $sample): JsonResponse
     {
-        if ($request->user()->lab_id && $sample->lab_id !== $request->user()->lab_id) {
+        $user = $request->user();
+        if (!$user->hasRole('Admin') && (!$user->lab_id || $sample->lab_id !== $user->lab_id)) {
             return response()->json(['message' => 'Forbidden'], 403);
         }
 
@@ -85,40 +86,48 @@ class SampleController extends Controller
     public function store(StoreSampleRequest $request): JsonResponse
     {
         $data = $request->validated();
-        $labId = $request->user()->lab_id;
-
-        $qr = QrCode::where('code', $data['qr_code'])->first();
-        if (!$qr) {
-            return response()->json(['message' => 'QR code not found in system.'], 422);
-        }
-        if ($qr->is_used) {
-            return response()->json(['message' => 'QR code already used.'], 422);
-        }
-        if ($qr->lab_id !== $labId) {
-            return response()->json(['message' => 'QR code belongs to a different lab.'], 422);
+        $user = $request->user();
+        $labId = $user->lab_id;
+        if (!$labId) {
+            return response()->json(['message' => 'No lab assigned to your account.'], 403);
         }
 
-        $farmer = Farmer::findOrFail($data['farmer_id']);
+        $farmer = Farmer::with('zone')->findOrFail($data['farmer_id']);
         if ($farmer->lab_id !== $labId) {
             return response()->json(['message' => 'Farmer belongs to a different lab.'], 403);
         }
-
         if (!$farmer->zone_id) {
             return response()->json(['message' => 'Farmer has no zone assigned. Cannot determine target.'], 422);
         }
-
-        $activeTarget = Target::active()->forZone($farmer->zone_id)->first();
-        if (!$activeTarget) {
-            return response()->json(['message' => 'No active target set for this zone period. Contact administrator.'], 422);
-        }
-        if ($activeTarget->isExceeded()) {
-            return response()->json([
-                'message' => 'Collection limit reached for this zone. Target of ' . $activeTarget->target_count
-                    . ' samples has been met (' . $activeTarget->collectedCount() . ' collected).',
-            ], 422);
+        if ($user->zone_id && $user->zone_id !== $farmer->zone_id) {
+            return response()->json(['message' => 'Farmer belongs to a different zone.'], 403);
         }
 
-        $sampleCode = DB::transaction(function () use ($data, $farmer, $qr, $labId, $request) {
+        $plot = \App\Models\Plot::find($data['plot_id']);
+        if (!$plot || $plot->farmer_id !== $farmer->id) {
+            return response()->json(['message' => 'Selected plot does not belong to the selected farmer.'], 422);
+        }
+
+        $sampleCode = DB::transaction(function () use ($data, $farmer, $labId, $request) {
+            $qr = QrCode::where('code', $data['qr_code'])->lockForUpdate()->first();
+            if (!$qr) {
+                abort(422, 'QR code not found in system.');
+            }
+            if ($qr->is_used) {
+                abort(422, 'QR code already used.');
+            }
+            if ($qr->lab_id !== $labId) {
+                abort(422, 'QR code belongs to a different lab.');
+            }
+
+            $activeTarget = Target::active()->forZone($farmer->zone_id)->lockForUpdate()->first();
+            if (!$activeTarget) {
+                abort(422, 'No active target set for this zone period. Contact administrator.');
+            }
+            if ($activeTarget->isExceeded()) {
+                abort(422, 'Collection limit reached for this zone.');
+            }
+
             $lab = Lab::where('id', $labId)->lockForUpdate()->firstOrFail();
             $zoneCode = $farmer->zone?->code ?? 'XX';
 
@@ -127,6 +136,10 @@ class SampleController extends Controller
                 ->count() + 1;
 
             $code = $lab->code . '-' . $zoneCode . '-' . str_pad($count, 4, '0', STR_PAD_LEFT);
+            while (SoilSample::where('sample_code', $code)->exists()) {
+                $count++;
+                $code = $lab->code . '-' . $zoneCode . '-' . str_pad($count, 4, '0', STR_PAD_LEFT);
+            }
 
             $sample = SoilSample::create([
                 'farmer_id' => $data['farmer_id'],
