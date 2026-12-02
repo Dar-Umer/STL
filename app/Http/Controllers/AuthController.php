@@ -65,13 +65,18 @@ class AuthController extends Controller
 
         if (setting('recaptcha_enabled', false) && app()->environment('production')) {
             $request->validate(['g-recaptcha-response' => 'required']);
-            $response = Http::asForm()->post('https://www.google.com/recaptcha/api/siteverify', [
-                'secret' => setting('recaptcha_secret_key', ''),
-                'response' => $request->input('g-recaptcha-response'),
-                'remoteip' => $request->ip(),
-            ]);
-            if (!($response->json()['success'] ?? false)) {
-                return back()->withErrors(['g-recaptcha-response' => 'reCAPTCHA verification failed. Please try again.'])->onlyInput('login');
+            try {
+                $response = Http::asForm()->timeout(10)->post('https://www.google.com/recaptcha/api/siteverify', [
+                    'secret' => setting('recaptcha_secret_key', ''),
+                    'response' => $request->input('g-recaptcha-response'),
+                    'remoteip' => $request->ip(),
+                ]);
+                if (!($response->json()['success'] ?? false)) {
+                    return back()->withErrors(['g-recaptcha-response' => 'reCAPTCHA verification failed. Please try again.'])->onlyInput('login');
+                }
+            } catch (\Throwable $e) {
+                report($e);
+                return back()->withErrors(['g-recaptcha-response' => 'Unable to verify reCAPTCHA right now. Please try again.'])->onlyInput('login');
             }
         }
 
